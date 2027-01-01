@@ -72,7 +72,7 @@ services:
       - ADM_LOG_LEVEL=info
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
     volumes:
-      - /var/run/adm:/var/run/adm
+      - adm-run:/var/run/adm
     depends_on:
       redis:
         condition: service_healthy
@@ -238,7 +238,7 @@ services:
       - ADM_LOG_LEVEL=info
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
     volumes:
-      - /var/run/adm:/var/run/adm
+      - adm-run:/var/run/adm
       - ./deploy/watchdog.toml:/etc/adm/watchdog.toml:ro
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
@@ -293,6 +293,10 @@ volumes:
   redis-data:
   ollama-models:
   executor-tmp:
+  # Holds the watchdog's socket, shared with the gateway. A named volume takes
+  # its owner from the watchdog image, so the daemon can stay non-root; a host
+  # folder would be created as root.
+  adm-run:
 
 networks:
   adm-internal:
