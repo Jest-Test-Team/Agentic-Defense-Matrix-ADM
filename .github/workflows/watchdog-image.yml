@@ -1,0 +1,58 @@
+name: Watchdog Image
+
+# Builds the watchdog image without pushing it and checks that the program
+# inside is the real daemon, not the placeholder used to cache dependencies.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'daemon_watchdog/**'
+      - 'deploy/Dockerfile.rust'
+      - '.github/workflows/watchdog-image.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build and verify watchdog image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.rust
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: adm-watchdog:verify
+
+      # The placeholder `fn main() {}` exits at once with status 0, so even
+      # `adm-watchdog --health` succeeds on it. Check from outside instead: the
+      # daemon must stay up and answer on its health port.
+      - name: Verify the daemon runs
+        run: |
+          docker run -d --name watchdog -p 127.0.0.1:9084:9084 adm-watchdog:verify
+
+          reply=""
+          for _ in $(seq 1 15); do
+            sleep 1
+            reply=$( (exec 3<>/dev/tcp/127.0.0.1/9084 && timeout 2 head -n1 <&3) 2>/dev/null || true)
+            [ "$reply" = "ok" ] && break
+          done
+
+          running=$(docker inspect -f '{{.State.Running}}' watchdog)
+          echo "--- container logs"
+          docker logs watchdog
+          echo "--- running=$running exit_code=$(docker inspect -f '{{.State.ExitCode}}' watchdog) health_reply='$reply'"
+
+          if [ "$running" != "true" ] || [ "$reply" != "ok" ]; then
+            echo "::error::adm-watchdog in the image is not the running daemon"
+            exit 1
+          fi
