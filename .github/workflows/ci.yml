@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 env:
-  GO_VERSION: '1.25.x'
+  GO_VERSION: '1.26.x'
   RUST_VERSION: '1.80'
 
 jobs:

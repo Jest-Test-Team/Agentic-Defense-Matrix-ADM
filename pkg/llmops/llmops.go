@@ -234,7 +234,7 @@ func truncate(s string, n int) string {
 // DefaultTriage is the non-LLM fallback used by greenteam_agent.
 func DefaultTriage(attack battle.Event) TriageResult {
 	target := strings.ToLower(attack.Target)
-	restart := []string{}
+	var restart []string
 	switch {
 	case strings.Contains(target, "planner"):
 		restart = []string{"planner"}
