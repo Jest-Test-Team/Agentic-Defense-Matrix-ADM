@@ -1,0 +1,3 @@
+[submodule "inclusive-ai-trust-gateway"]
+	path = inclusive-ai-trust-gateway
+	url = https://github.com/Jest-Test-Team/inclusive-ai-trust-gateway.git
