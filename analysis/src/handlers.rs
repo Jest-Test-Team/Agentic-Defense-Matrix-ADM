@@ -227,12 +227,14 @@ pub async fn ready(State(st): State<Arc<AppState>>) -> impl IntoResponse {
 /// attack_chain_steps (and remediation_summary for green remediation events).
 pub async fn ingest(
     State(st): State<Arc<AppState>>,
-    Json(ev): Json<BattleEvent>,
+    Json(mut ev): Json<BattleEvent>,
 ) -> impl IntoResponse {
     let id = match uuid::Uuid::parse_str(&ev.id) {
         Ok(u) => u,
         Err(_) => uuid::Uuid::new_v4(),
     };
+    // Downstream sinks (Elasticsearch, SSE) see the same id Postgres stores.
+    ev.id = id.to_string();
     let labels = serde_json::to_value(&ev.labels).unwrap_or_else(|_| json!({}));
 
     let res = sqlx::query(

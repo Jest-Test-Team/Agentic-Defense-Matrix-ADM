@@ -111,16 +111,21 @@ func (a *ExecutorAgent) executeHandler(c echo.Context) error {
 }
 
 func (a *ExecutorAgent) executeInSandbox(ctx context.Context, req ExecuteRequest) (string, error) {
+	tool, err := parseCommand(req.ToolName, req.Arguments)
+	if err != nil {
+		return "", err
+	}
+
 	if a.dockerClient == nil {
 		// Fallback: execute directly (not recommended for production)
-		return a.executeDirect(req)
+		return a.executeDirect(tool)
 	}
 
 	// Create ephemeral container
 	resp, err := a.dockerClient.ContainerCreate(ctx,
 		&container.Config{
 			Image: "alpine:latest",
-			Cmd:   []string{"sh", "-c", req.ToolName + " " + req.Arguments},
+			Cmd:   append([]string{tool.path}, tool.args...),
 			Env:   a.envToSlice(req.Env),
 		},
 		&container.HostConfig{
@@ -189,11 +194,11 @@ func (a *ExecutorAgent) executeInSandbox(ctx context.Context, req ExecuteRequest
 	return string(buf[:n]), nil
 }
 
-func (a *ExecutorAgent) executeDirect(req ExecuteRequest) (string, error) {
+func (a *ExecutorAgent) executeDirect(tool command) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", req.ToolName+" "+req.Arguments)
+	cmd := exec.CommandContext(ctx, tool.path, tool.args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("execute: %w", err)
