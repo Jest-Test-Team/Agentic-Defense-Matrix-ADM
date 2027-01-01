@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for Rust watchdog daemon
 FROM rust:1-bookworm AS builder
 
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     libssl-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -13,20 +13,21 @@ WORKDIR /app
 # The placeholder's own build output must be removed afterwards: COPY keeps file
 # times, so the real sources can look older than it and cargo would not rebuild.
 COPY daemon_watchdog/Cargo.toml daemon_watchdog/Cargo.lock ./daemon_watchdog/
-RUN mkdir -p daemon_watchdog/src && \
-    echo "fn main() {}" > daemon_watchdog/src/main.rs && \
-    cd daemon_watchdog && cargo build --release && \
+WORKDIR /app/daemon_watchdog
+RUN mkdir -p src && \
+    echo "fn main() {}" > src/main.rs && \
+    cargo build --release && \
     cargo clean --release -p adm-watchdog && \
     rm -rf src
 
 # Build the actual binary
-COPY daemon_watchdog/ ./daemon_watchdog/
-RUN cd daemon_watchdog && cargo build --release
+COPY daemon_watchdog/ ./
+RUN cargo build --release
 
 # Runtime
 FROM debian:bookworm-slim AS runtime
 
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     libssl3 \
     && rm -rf /var/lib/apt/lists/*

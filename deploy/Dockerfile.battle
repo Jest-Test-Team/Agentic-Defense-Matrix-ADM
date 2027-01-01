@@ -7,10 +7,13 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /bin/adm-redteam ./cmd/redteam_agent
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /bin/adm-greenteam ./cmd/greenteam_agent
+RUN export CGO_ENABLED=0 GOOS=linux && \
+    go build -ldflags="-w -s" -o /bin/adm-redteam ./cmd/redteam_agent && \
+    go build -ldflags="-w -s" -o /bin/adm-greenteam ./cmd/greenteam_agent
 
-FROM gcr.io/distroless/static-debian12 AS runtime
+# Pinned by digest (multi-arch index of static-debian12:latest). Bump to pick
+# up base image updates.
+FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2 AS runtime
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 FROM runtime AS redteam
