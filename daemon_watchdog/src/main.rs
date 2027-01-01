@@ -63,8 +63,8 @@ impl Watchdog {
     /// Bind a tiny TCP server that replies "ok" to any connection. Address comes
     /// from ADM_WATCHDOG_HEALTH_ADDR (default 0.0.0.0:9084).
     fn spawn_health_server() {
-        let addr =
-            std::env::var("ADM_WATCHDOG_HEALTH_ADDR").unwrap_or_else(|_| "0.0.0.0:9084".to_string());
+        let addr = std::env::var("ADM_WATCHDOG_HEALTH_ADDR")
+            .unwrap_or_else(|_| "0.0.0.0:9084".to_string());
         tokio::spawn(async move {
             match tokio::net::TcpListener::bind(&addr).await {
                 Ok(listener) => {
