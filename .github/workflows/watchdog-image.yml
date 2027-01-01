@@ -9,6 +9,9 @@ on:
     paths:
       - 'daemon_watchdog/**'
       - 'deploy/Dockerfile.rust'
+      - 'deploy/Dockerfile.services'
+      - 'deploy/watchdog.toml'
+      - 'docker-compose.yml'
       - '.github/workflows/watchdog-image.yml'
 
 permissions:
@@ -31,7 +34,21 @@ jobs:
           platforms: linux/amd64
           push: false
           load: true
-          tags: adm-watchdog:verify
+          tags: |
+            adm-watchdog:verify
+            ghcr.io/jest-test-team/adm-watchdog:latest
+
+      # The gateway shares /var/run/adm with the watchdog.
+      - name: Build gateway image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.services
+          target: gateway
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: ghcr.io/jest-test-team/adm-gateway:latest
 
       # The placeholder `fn main() {}` exits at once with status 0, so even
       # `adm-watchdog --health` succeeds on it. Check from outside instead: the
@@ -54,5 +71,41 @@ jobs:
 
           if [ "$running" != "true" ] || [ "$reply" != "ok" ]; then
             echo "::error::adm-watchdog in the image is not the running daemon"
+            exit 1
+          fi
+
+          docker rm -f watchdog
+
+      # Same service definition, mounts and options as a real deployment. The
+      # gateway container is created first, as it can be under `compose up`,
+      # because whichever container is first affects who owns a shared mount.
+      - name: Verify the daemon runs under docker compose
+        run: |
+          docker compose create --no-build gateway
+          docker compose up -d --no-build watchdog
+
+          reply=""
+          for _ in $(seq 1 15); do
+            sleep 1
+            reply=$( (exec 3<>/dev/tcp/127.0.0.1/9084 && timeout 2 head -n1 <&3) 2>/dev/null || true)
+            [ "$reply" = "ok" ] && break
+          done
+          # The health port opens just before the socket, so let startup finish.
+          sleep 3
+
+          running=$(docker inspect -f '{{.State.Running}}' adm-watchdog)
+          echo "--- container logs"
+          docker logs adm-watchdog
+          echo "--- running=$running exit_code=$(docker inspect -f '{{.State.ExitCode}}' adm-watchdog) health_reply='$reply'"
+
+          if [ "$running" != "true" ] || [ "$reply" != "ok" ]; then
+            echo "::error::adm-watchdog does not stay running under docker compose"
+            exit 1
+          fi
+
+          # The socket must be visible through the gateway's mount.
+          if ! docker run --rm --volumes-from adm-gateway debian:bookworm-slim \
+              sh -c 'ls -ln /var/run/adm && test -S /var/run/adm/watchdog.sock'; then
+            echo "::error::the gateway cannot see the watchdog socket"
             exit 1
           fi
