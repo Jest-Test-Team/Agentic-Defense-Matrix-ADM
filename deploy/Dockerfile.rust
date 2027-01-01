@@ -10,10 +10,13 @@ WORKDIR /app
 
 # Cache dependencies. Manifests must land in daemon_watchdog/ so the bin path
 # (src/main.rs) resolves there, not at /app.
+# The placeholder's own build output must be removed afterwards: COPY keeps file
+# times, so the real sources can look older than it and cargo would not rebuild.
 COPY daemon_watchdog/Cargo.toml daemon_watchdog/Cargo.lock ./daemon_watchdog/
 RUN mkdir -p daemon_watchdog/src && \
     echo "fn main() {}" > daemon_watchdog/src/main.rs && \
     cd daemon_watchdog && cargo build --release && \
+    cargo clean --release -p adm-watchdog && \
     rm -rf src
 
 # Build the actual binary
