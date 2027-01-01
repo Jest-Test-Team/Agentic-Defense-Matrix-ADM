@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	"go.uber.org/zap"
 )
 
@@ -71,7 +71,7 @@ func TestSandboxContainerCommandHasNoShell(t *testing.T) {
 	}))
 	defer api.Close()
 
-	docker, err := client.NewClientWithOpts(client.WithHost("tcp://"+api.Listener.Addr().String()), client.WithVersion("1.44"))
+	docker, err := client.New(client.WithHost("tcp://"+api.Listener.Addr().String()), client.WithAPIVersion("1.44"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -500,7 +500,7 @@ const CDF_QS: [f64; 9] = [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.99, 1.0];
 
 /// Percentile summary + CDF of latency_ms over the battle_events rows matching
 /// `pred`. Returns p50/p95/p99 for the headline plus a `cdf` array of {q, ms}.
-async fn latency_dist(st: &Arc<AppState>, pred: &str) -> Result<serde_json::Value, sqlx::Error> {
+async fn latency_dist(st: &Arc<AppState>, pred: &'static str) -> Result<serde_json::Value, sqlx::Error> {
     let sql = format!(
         "SELECT \
            COUNT(*) AS n, \
@@ -510,7 +510,7 @@ async fn latency_dist(st: &Arc<AppState>, pred: &str) -> Result<serde_json::Valu
            COALESCE(percentile_cont($1) WITHIN GROUP (ORDER BY latency_ms), ARRAY[]::double precision[]) AS qs \
          FROM battle_events WHERE {pred}"
     );
-    let row = sqlx::query_as::<_, (i64, i64, i64, f64, Vec<f64>)>(&sql)
+    let row = sqlx::query_as::<_, (i64, i64, i64, f64, Vec<f64>)>(sqlx::AssertSqlSafe(sql))
         .bind(&CDF_QS[..])
         .fetch_one(&st.pool)
         .await?;

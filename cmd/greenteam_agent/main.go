@@ -18,10 +18,7 @@ import (
 
 	"github.com/adm/pkg/battle"
 	"github.com/adm/pkg/llmops"
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -68,7 +65,7 @@ func main() {
 	defer g.emitter.Close()
 
 	if !cfg.dryRun {
-		if dc, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation()); err != nil {
+		if dc, err := client.New(client.FromEnv); err != nil {
 			log.Printf("greenteam: docker unavailable (%v); container containment disabled", err)
 		} else {
 			g.docker = dc
@@ -201,19 +198,20 @@ func (g *greenTeam) containAgent(ctx context.Context, attack battle.Event, triag
 	}
 
 	parts := strings.SplitN(g.cfg.agentLabel, "=", 2)
-	f := filters.NewArgs()
+	f := client.Filters{}
 	if len(parts) == 2 {
 		f.Add("label", parts[0]+"="+parts[1])
 	} else {
 		f.Add("label", g.cfg.agentLabel)
 	}
-	containers, err := g.docker.ContainerList(ctx, types.ContainerListOptions{All: true, Filters: f})
+	listed, err := g.docker.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
 	if err != nil {
 		g.emit(ctx, attack, battle.OutcomeError, battle.OutcomeError,
 			"container list failed: "+err.Error(), time.Since(start).Milliseconds(), triage)
 		return
 	}
 
+	containers := listed.Items
 	restarted := 0
 	for _, want := range targets {
 		for _, c := range containers {
@@ -221,7 +219,7 @@ func (g *greenTeam) containAgent(ctx context.Context, attack battle.Event, triag
 				continue
 			}
 			timeout := 5
-			if err := g.docker.ContainerRestart(ctx, c.ID, container.StopOptions{Timeout: &timeout}); err == nil {
+			if _, err := g.docker.ContainerRestart(ctx, c.ID, client.ContainerRestartOptions{Timeout: &timeout}); err == nil {
 				restarted++
 			}
 		}
@@ -230,7 +228,7 @@ func (g *greenTeam) containAgent(ctx context.Context, attack battle.Event, triag
 	if restarted == 0 {
 		for _, c := range containers {
 			timeout := 5
-			if err := g.docker.ContainerRestart(ctx, c.ID, container.StopOptions{Timeout: &timeout}); err == nil {
+			if _, err := g.docker.ContainerRestart(ctx, c.ID, client.ContainerRestartOptions{Timeout: &timeout}); err == nil {
 				restarted++
 			}
 		}
