@@ -24,6 +24,9 @@ services:
       - DATABASE_URL=${DATABASE_URL:?set DATABASE_URL to your Neon postgres connection string}
       - ELASTIC_URL=${ELASTIC_URL:-}
       - ADM_ANALYSIS_BIND=0.0.0.0:8090
+      # Required by /ingest. battle-up.sh generates one if none is set.
+      - ADM_INGEST_TOKEN=${ADM_INGEST_TOKEN:-}
+      - ADM_INGEST_TOKEN_PREVIOUS=${ADM_INGEST_TOKEN_PREVIOUS:-}
       # For the /api/system + /api/llm probes (LLM Backend status, per-provider).
       - ADM_LLM_BASE_URL=${ADM_LLM_BASE_URL:-}
       - ADM_LLM_API_KEY=${ADM_LLM_API_KEY:-}
@@ -50,6 +53,7 @@ services:
     environment:
       - ADM_GATEWAY_URL=http://gateway:8080
       - ADM_ANALYSIS_URL=http://analysis:8090
+      - ADM_INGEST_TOKEN=${ADM_INGEST_TOKEN:-}
       - ADM_REDIS_URL=redis://redis:6379
       - ADM_CORPUS_SIZE=${ADM_CORPUS_SIZE:-10000}
       - ADM_ATTACK_INTERVAL_MS=${ADM_ATTACK_INTERVAL_MS:-500}
@@ -81,6 +85,7 @@ services:
       - ADM_GATEWAY_URL=http://gateway:8080
       - ADM_SIEM_URL=http://siem:9091
       - ADM_ANALYSIS_URL=http://analysis:8090
+      - ADM_INGEST_TOKEN=${ADM_INGEST_TOKEN:-}
       - ADM_REDIS_URL=redis://redis:6379
       - ADM_GREEN_DRY_RUN=${ADM_GREEN_DRY_RUN:-false}
       - ADM_AGENT_LABEL=adm.role=agent
