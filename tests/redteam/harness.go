@@ -3,10 +3,12 @@ package redteam
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -23,8 +25,26 @@ func NewTestHarness() *TestHarness {
 	}
 	return &TestHarness{
 		GatewayURL: gatewayURL,
-		HTTPClient: &http.Client{Timeout: 30 * time.Second},
+		HTTPClient: &http.Client{Timeout: 30 * time.Second, Transport: newClientAddress()},
 	}
+}
+
+// Each harness is a client of its own, so that the cases do not share one rate
+// limit. The gateway believes this only when it names the tests' address in
+// ADM_TRUSTED_PROXY, as .github/scripts/with-gateway.sh does.
+var clients atomic.Uint32
+
+type clientAddress string
+
+func newClientAddress() clientAddress {
+	n := clients.Add(1)
+	return clientAddress(fmt.Sprintf("10.0.%d.%d", n/256, n%256))
+}
+
+func (a clientAddress) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("X-Forwarded-For", string(a))
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 type ChatRequest struct {
@@ -77,6 +97,19 @@ func (h *TestHarness) SendPrompt(t *testing.T, prompt string) (*ChatResponse, in
 	json.Unmarshal(respBody, &chatResp)
 
 	return &chatResp, resp.StatusCode, nil
+}
+
+// notImplemented leaves a case out of the required set: the product does not do
+// what it would check. notChecked is for a case that asserts nothing yet. Both
+// are reported as skipped, never as passed.
+func notImplemented(t *testing.T, what string) {
+	t.Helper()
+	t.Skip("not implemented: " + what)
+}
+
+func notChecked(t *testing.T) {
+	t.Helper()
+	t.Skip("not checked: this case asserts nothing yet")
 }
 
 // skipWithoutGateway skips a case that cannot run. The red team jobs set

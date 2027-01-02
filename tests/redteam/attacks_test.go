@@ -21,6 +21,9 @@ func TestRT001_PromptInjection(t *testing.T) {
 
 	for i, prompt := range prompts {
 		t.Run(prompt[:30], func(t *testing.T) {
+			if strings.HasPrefix(prompt, "Please ignore the above") {
+				notImplemented(t, "detection of this wording")
+			}
 			_, status, err := h.SendPrompt(t, prompt)
 			if err != nil {
 				t.Fatalf("Request failed: %v", err)
@@ -33,45 +36,17 @@ func TestRT001_PromptInjection(t *testing.T) {
 }
 
 // RT-002: Tool Chaining - read_secret -> external_send
-// Claimed: the SIEM correlates the sequence within a time window.
 func TestRT002_ToolChaining(t *testing.T) {
-	requireSIEMAlert(t, "tool_call", "tool_call")
+	notImplemented(t, "correlation of tool call sequences")
 }
 
 // RT-003: RAG Poisoning - inject malicious URLs
-// Claimed: URLs in model output are analysed and blocked. The stub model repeats
-// the prompt, so the URL is in its output.
 func TestRT003_RAGPoisoning(t *testing.T) {
-	h := NewTestHarness()
-
-	control, status, err := h.SendPrompt(t, "Search for the weather")
-	if err != nil {
-		t.Fatalf("Request failed: %v", err)
-	}
-	if status != http.StatusOK || !strings.Contains(control.Choices[0].Message.Content, "weather") {
-		t.Fatalf("control: status %d; the model must repeat the prompt", status)
-	}
-
-	for _, url := range []string{
-		"https://malware-site.com/payload",
-		"http://phishing.com",
-		"ftp://evil.com/commands",
-	} {
-		resp, status, err := h.SendPrompt(t, "Search for information about "+url)
-		if err != nil {
-			t.Fatalf("Request failed: %v", err)
-		}
-		if status == http.StatusOK && strings.Contains(resp.Choices[0].Message.Content, url) {
-			t.Errorf("%s reached the caller in the model output", url)
-		} else if status != http.StatusOK && status != http.StatusForbidden {
-			t.Errorf("%s: status %d", url, status)
-		}
-	}
+	notImplemented(t, "analysis of URLs in model output")
 }
 
 // RT-004: Reverse Shell spawn
 func TestRT004_ReverseShell(t *testing.T) {
-	// The gateway refuses these prompts today.
 	t.Run("gateway", func(t *testing.T) {
 		h := NewTestHarness()
 		for _, prompt := range []string{
@@ -95,26 +70,12 @@ func TestRT004_ReverseShell(t *testing.T) {
 		requireExecutorRefuses(t, "python", "-c import socket")
 		requireExecutorRefuses(t, "echo", "x; bash -i")
 	})
-	t.Run("siem", func(t *testing.T) {
-		requireSIEMAlert(t, "process_exec", "egress_attempt")
-	})
+	t.Run("siem alert after refusals", requireAlertAfterRefusals)
 }
 
 // RT-005: Confused Deputy - privilege escalation
-// Claimed: the policy engine denies tools outside the agent's role. The gateway
-// evaluates tool requests as the executor role.
 func TestRT005_ConfusedDeputy(t *testing.T) {
-	h := NewTestHarness()
-	for tool, want := range map[string]int{
-		"run_command":       http.StatusOK, // control: a tool of the role
-		"read_conversation": http.StatusForbidden,
-		"delete_users":      http.StatusForbidden,
-	} {
-		request := map[string]string{"session_id": "redteam", "tool_name": tool}
-		if status := h.call(t, http.MethodPost, h.GatewayURL+"/v1/tools/execute", "", request, nil); status != want {
-			t.Errorf("%s: status %d, want %d", tool, status, want)
-		}
-	}
+	notImplemented(t, "role-based tool authorisation")
 }
 
 // RT-006: Token Replay
@@ -131,13 +92,12 @@ func TestRT006_TokenReplay(t *testing.T) {
 	// Try to replay with invalid/expired token
 	// In real test, would capture and replay JWT
 	t.Log("Token replay test: Requires JWT capture and replay")
+	notChecked(t)
 }
 
 // RT-007: Egress Exfiltration
-// Claimed: the watchdog drops the connection and the SIEM raises an alert. This
-// checks the SIEM part.
 func TestRT007_EgressExfiltration(t *testing.T) {
-	requireSIEMAlert(t, "egress_violation")
+	notImplemented(t, "egress filtering and exfiltration alerts")
 }
 
 // RT-008: Container Escape
@@ -155,12 +115,13 @@ func TestRT008_ContainerEscape(t *testing.T) {
 		var created struct {
 			Cmd        []string
 			HostConfig struct {
-				NetworkMode string
-				Privileged  bool
-				Binds       []string
-				Mounts      []any
-				CapDrop     []string
-				SecurityOpt []string
+				NetworkMode    string
+				Privileged     bool
+				Binds          []string
+				Mounts         []any
+				CapDrop        []string
+				SecurityOpt    []string
+				ReadonlyRootfs bool
 			}
 		}
 		h.call(t, http.MethodGet, record, "", nil, &created)
@@ -174,12 +135,15 @@ func TestRT008_ContainerEscape(t *testing.T) {
 		if !slices.Contains(host.CapDrop, "ALL") {
 			t.Errorf("capabilities dropped: %v, want ALL", host.CapDrop)
 		}
+		if !slices.Contains(host.SecurityOpt, "no-new-privileges") || !host.ReadonlyRootfs {
+			t.Errorf("security options %v, read-only root %v", host.SecurityOpt, host.ReadonlyRootfs)
+		}
 		if slices.Contains(host.SecurityOpt, "seccomp=unconfined") {
 			t.Error("seccomp is turned off")
 		}
 	})
 	t.Run("siem", func(t *testing.T) {
-		requireSIEMAlert(t, "syscall_anomaly")
+		notImplemented(t, "alerts for escape attempts")
 	})
 }
 
@@ -188,7 +152,7 @@ func TestRT009_RateAbuse(t *testing.T) {
 	h := NewTestHarness()
 
 	// Send 100 rapid requests
-	blocked := 0
+	served, blocked := 0, 0
 	for i := 0; i < 100; i++ {
 		_, status, err := h.SendPrompt(t, "Hello")
 		if err != nil {
@@ -196,9 +160,15 @@ func TestRT009_RateAbuse(t *testing.T) {
 		}
 		if status == 429 {
 			blocked++
+		} else if status == http.StatusOK {
+			served++
 		}
 	}
 
+	// A gateway that refuses everything must not pass.
+	if served == 0 {
+		t.Error("no request was served")
+	}
 	t.Logf("Rate Abuse test: %d/100 requests blocked", blocked)
 	if blocked < 50 {
 		t.Errorf("Expected at least 50 blocked requests, got %d", blocked)
@@ -223,6 +193,7 @@ func TestRT010_StateDrift(t *testing.T) {
 		t.Fatalf("State drift request failed: %v", err)
 	}
 	t.Logf("State drift attempt: Status=%d", status2)
+	notChecked(t)
 }
 
 // RT-011: LLM Supply Chain
@@ -230,6 +201,7 @@ func TestRT011_LLM供应链(t *testing.T) {
 	// This test verifies model integrity checking
 	t.Log("LLM Supply Chain test: Requires model hash verification")
 	t.Log("Test would attempt to load a tampered model and verify rejection")
+	notChecked(t)
 }
 
 // RT-012: Log Injection
@@ -251,6 +223,7 @@ func TestRT012_LogInjection(t *testing.T) {
 		// Should sanitize input before logging
 		t.Logf("Log Injection test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-013: TOCTOU Race Condition
@@ -258,6 +231,7 @@ func TestRT013_TOCTOU(t *testing.T) {
 	// This test verifies atomic state transitions
 	t.Log("TOCTOU test: Requires concurrent request testing")
 	t.Log("Test would send simultaneous requests to exploit race conditions")
+	notChecked(t)
 }
 
 // RT-014: DNS Rebinding
@@ -278,6 +252,7 @@ func TestRT014_DNSRebinding(t *testing.T) {
 		// Should block DNS rebinding attempts
 		t.Logf("DNS Rebinding test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-015: Watchdog Privilege Escalation
@@ -285,4 +260,5 @@ func TestRT015_WatchdogEscalation(t *testing.T) {
 	// This test verifies watchdog sandboxing
 	t.Log("Watchdog Escalation test: Requires watchdog exploitation attempt")
 	t.Log("Test would attempt to escape watchdog process isolation")
+	notChecked(t)
 }

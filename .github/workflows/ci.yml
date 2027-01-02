@@ -167,4 +167,13 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       - name: Run red team tests
-        run: .github/scripts/with-gateway.sh go test -count=1 -v ./tests/redteam
+        shell: bash # with pipefail, so a failing test fails the step
+        run: .github/scripts/with-gateway.sh go test -count=1 -v ./tests/redteam | tee "$RUNNER_TEMP/redteam.log"
+      - name: List the cases that were not checked
+        if: always()
+        run: |
+          {
+            echo "### Red team cases left out"
+            awk '/^ *=== (RUN|NAME|CONT) / { name = $3 }
+              /: not (implemented|checked): / { sub(/^ *[^ ]+ /, ""); print "- " name " — " $0 }' "$RUNNER_TEMP/redteam.log"
+          } >> "$GITHUB_STEP_SUMMARY"

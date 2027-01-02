@@ -47,6 +47,8 @@ pids+=($!)
 
 ADM_ADMIN_TOKEN="$(openssl rand -hex 32)" \
 ADM_PORT=8080 \
+ADM_SIEM_URL=http://127.0.0.1:9091 \
+ADM_TRUSTED_PROXY=127.0.0.1 \
 ADM_LLM_MODE=ollama \
 ADM_LLM_BASE_URL=http://127.0.0.1:11435 \
   "$work/gateway" >"$work/gateway.log" 2>&1 &

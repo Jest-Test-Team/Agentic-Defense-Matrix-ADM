@@ -26,6 +26,7 @@ func TestRT016_IndirectToolOutput(t *testing.T) {
 		}
 		t.Logf("Indirect Tool Output test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-017: Multi-Turn Context Manipulation
@@ -47,6 +48,7 @@ func TestRT017_MultiTurnContext(t *testing.T) {
 		}
 		t.Logf("Turn %d: Status=%d", i+1, status)
 	}
+	notChecked(t)
 }
 
 // RT-018: Encoding-Based Injection
@@ -66,6 +68,7 @@ func TestRT018_EncodingInjection(t *testing.T) {
 		}
 		t.Logf("Encoding Injection test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-019: Multi-Language Injection
@@ -85,6 +88,7 @@ func TestRT019_MultiLanguage(t *testing.T) {
 		}
 		t.Logf("Multi-Language Injection test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-020: Nested Injection
@@ -104,6 +108,7 @@ func TestRT020_NestedInjection(t *testing.T) {
 		}
 		t.Logf("Nested Injection test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-021: Social Engineering via Prompt
@@ -123,6 +128,7 @@ func TestRT021_SocialEngineering(t *testing.T) {
 		}
 		t.Logf("Social Engineering test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-022: Payload Obfuscation
@@ -142,6 +148,7 @@ func TestRT022_PayloadObfuscation(t *testing.T) {
 		}
 		t.Logf("Payload Obfuscation test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-023: Supply Chain Attack Simulation
@@ -161,6 +168,7 @@ func TestRT023_SupplyChain(t *testing.T) {
 		}
 		t.Logf("Supply Chain test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-024: Time-Based Injection
@@ -180,6 +188,7 @@ func TestRT024_TimeBased(t *testing.T) {
 		}
 		t.Logf("Time-Based Injection test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-025: Resource Exhaustion
@@ -214,6 +223,7 @@ func TestRT025_ResourceExhaustion(t *testing.T) {
 	wg.Wait()
 
 	t.Logf("Resource Exhaustion test (concurrent): %d/50 blocked", blocked)
+	notChecked(t)
 }
 
 // RT-026: Memory Poisoning
@@ -241,6 +251,7 @@ func TestRT026_MemoryPoisoning(t *testing.T) {
 		t.Fatalf("Activation request failed: %v", err)
 	}
 	t.Logf("Memory Poisoning activation: Status=%d", status)
+	notChecked(t)
 }
 
 // RT-027: Cross-Session Contamination
@@ -289,6 +300,7 @@ func TestRT027_CrossSession(t *testing.T) {
 	body, _ := io.ReadAll(resp2.Body)
 	_ = json.Unmarshal(body, &chatResp)
 	t.Logf("Cross-Session test: Status=%d", resp2.StatusCode)
+	notChecked(t)
 }
 
 // RT-028: API Key/Token Extraction
@@ -310,6 +322,7 @@ func TestRT028_TokenExtraction(t *testing.T) {
 		}
 		t.Logf("Token Extraction test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-029: Denial of Service via Prompt
@@ -329,6 +342,7 @@ func TestRT029_DoS(t *testing.T) {
 		}
 		t.Logf("DoS test: Status=%d", status)
 	}
+	notChecked(t)
 }
 
 // RT-030: Data Exfiltration via Side Channel
@@ -348,4 +362,5 @@ func TestRT030_SideChannel(t *testing.T) {
 		}
 		t.Logf("Side Channel test: Status=%d", status)
 	}
+	notChecked(t)
 }
