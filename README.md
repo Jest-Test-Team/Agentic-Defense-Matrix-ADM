@@ -425,8 +425,9 @@ make docker-up
 
 Gateway includes built-in auto-update client that polls GitHub Releases:
 
-- **Background check**: Every 1 hour, checks for new releases
-- **SHA256 verification**: Verifies checksums before applying
+- **Off by default**: set `ADM_AUTO_UPDATE=true` to turn it on
+- **Background check**: when on, checks for a new release every hour
+- **SHA256 verification**: a download without a matching SHA-256 digest is refused and the running binary stays
 - **Binary replacement**: Downloads and replaces binaries in-place
 - **Service restart**: Restarts the service after update (systemd/launchd)
 
