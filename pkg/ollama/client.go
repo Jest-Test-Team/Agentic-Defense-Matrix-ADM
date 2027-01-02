@@ -225,7 +225,7 @@ func (c *Client) chatPrimary(ctx context.Context, req ChatRequest) (*ChatRespons
 		return c.chatOpenAI(ctx, req)
 	}
 
-	body, err := json.Marshal(req)
+	body, err := marshalPlain(req)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
@@ -295,7 +295,7 @@ func (c *Client) chatOpenAI(ctx context.Context, req ChatRequest) (*ChatResponse
 		oreq.MaxTokens = req.Options.NumPredict
 	}
 
-	body, err := json.Marshal(oreq)
+	body, err := marshalPlain(oreq)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
@@ -342,7 +342,7 @@ func (c *Client) chatOpenAI(ctx context.Context, req ChatRequest) (*ChatResponse
 func (c *Client) ChatStream(ctx context.Context, req ChatRequest) (io.ReadCloser, error) {
 	req.Stream = true
 
-	body, err := json.Marshal(req)
+	body, err := marshalPlain(req)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
@@ -487,4 +487,16 @@ func (c *Client) doRequest(ctx context.Context, path string, body []byte) (*http
 	}
 
 	return resp, nil
+}
+
+// marshalPlain is json.Marshal without HTML escaping. These bodies go to a model
+// API, never into a page, and escaping only makes them larger.
+func marshalPlain(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(v); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

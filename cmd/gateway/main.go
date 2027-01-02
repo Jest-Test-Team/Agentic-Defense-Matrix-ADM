@@ -20,6 +20,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const readTimeout = 10 * time.Second
+
 type Gateway struct {
 	echo         *echo.Echo
 	ollamaClient *ollama.Client
@@ -151,20 +153,24 @@ func (gw *Gateway) setupMiddleware() {
 	gw.echo.Use(middleware.Recover())
 	gw.echo.Use(middleware.CORS())
 	gw.echo.Use(middleware.RequestID())
-	gw.echo.Use(middleware.TimeoutWithConfig(middleware.TimeoutConfig{
-		Timeout: 60 * time.Second,
-	}))
+	// Not middleware.Timeout: it races with the logger when a request ends early.
+	gw.echo.Use(middleware.ContextTimeout(60 * time.Second))
 }
 
 func (gw *Gateway) setupRoutes() {
+	// A request must arrive within this time, so that a stalled sender gives its
+	// place back. It does not limit how long the answer takes.
+	gw.echo.Server.ReadTimeout = readTimeout
+
 	// Behind a proxy every client arrives from the proxy's address. Name it in
 	// ADM_TRUSTED_PROXY to have its X-Forwarded-For believed, and no one else's.
 	gw.echo.IPExtractor = clientIP(os.Getenv("ADM_TRUSTED_PROXY"), gw.logger)
 	gw.echo.GET("/v1/health", gw.healthHandler)
 	gw.echo.GET("/v1/ready", gw.readyHandler)
 	gw.echo.GET("/v1/version", gw.versionHandler)
-	gw.echo.POST("/v1/chat/completions", gw.chatCompletion, middleware.BodyLimit("64K"))
-	gw.echo.POST("/v1/tools/execute", gw.executeTool)
+	chats := &inFlight{}
+	gw.echo.POST("/v1/chat/completions", gw.chatCompletion, chats.middleware, middleware.BodyLimit("64K"))
+	gw.echo.POST("/v1/tools/execute", gw.executeTool, middleware.BodyLimit("64K"))
 	admin := gw.echo.Group("/v1/admin", gw.adminGuard.Middleware())
 	admin.POST("/revoke/:session_id", gw.revokeSession)
 	admin.GET("/sessions", gw.listSessions)

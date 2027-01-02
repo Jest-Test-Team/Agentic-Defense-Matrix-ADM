@@ -102,6 +102,10 @@ The gateway reads `X-Forwarded-For` only from the hosts named in
 sets it to `caddy`. When it is unset or cannot be resolved, the header is ignored
 and everyone behind a proxy counts as one client address.
 
+At most 32 chat requests are handled at once, 8 from one client address. Over
+that the gateway answers 429 (this address) or 503 (everyone) with `Retry-After`.
+The battle overlay limits the gateway container to 256 MiB.
+
 ### Published ports
 
 `docker-compose.yml` publishes Redis, OPA, SIEM and the OpenTelemetry collector

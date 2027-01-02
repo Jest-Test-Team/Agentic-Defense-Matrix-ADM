@@ -138,6 +138,10 @@ services:
     environment:
       # Caddy (below) is the only peer whose X-Forwarded-For is believed.
       - ADM_TRUSTED_PROXY=${ADM_TRUSTED_PROXY-caddy}
+      # Makes the Go runtime collect harder before the container limit is hit.
+      - GOMEMLIMIT=200MiB
+    # Keeps the gateway from taking the memory of the other services on 1 GB.
+    mem_limit: 256m
     healthcheck:
       disable: true
   siem:
