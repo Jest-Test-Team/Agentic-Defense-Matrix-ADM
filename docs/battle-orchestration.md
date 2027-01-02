@@ -62,13 +62,15 @@ Rationale:
 
 ### Service tokens
 
-`POST /ingest` (analysis) and `POST /execute`, `POST /kill` (executor) require
+`POST /ingest` (analysis), `POST /execute`, `POST /kill` (executor) and
+`/v1/admin/*` (gateway) require
 `Authorization: Bearer <token>`. There is no default value: a service with no
 token of at least 32 characters answers 503 and says which variable is missing.
 
 | Variable | Used by |
 |----------|---------|
 | `ADM_INGEST_TOKEN` | analysis, redteam, greenteam. `battle-up.sh` generates one into `battle.env` if unset |
+| `ADM_ADMIN_TOKEN` | gateway, greenteam, operators. `battle-up.sh` generates one into `battle.env` if unset |
 | `ADM_EXECUTOR_TOKEN` | executor and whoever calls it. Set it yourself: `openssl rand -hex 32` |
 
 To rotate, set the new value as the token and the old one as `..._PREVIOUS`, run
@@ -83,8 +85,20 @@ sudo bash /opt/adm/repo/deploy/scripts/battle-up.sh
 ```
 
 Use `battle-up.sh` for this, not the "Apply LLM keys" workflow: that recreates
-analysis but not the red and green teams, which need the same token. Send events
+analysis and gateway but not the red and green teams, which need the same tokens. Send events
 from outside the Docker network over HTTPS only.
+
+### Chat sessions
+
+The first reply for a new `X-Session-ID` carries an `X-Session-Token` header.
+Send it back to continue that conversation; without it the request is answered
+403. Sessions live in memory, expire after 30 idle minutes, and are limited in
+number and length.
+
+### Published ports
+
+`docker-compose.yml` publishes Redis, OPA, SIEM and the OpenTelemetry collector
+on `127.0.0.1` only. Containers reach each other over the Docker network.
 
 ### LLM backend (Ollama vs hosted Groq)
 

@@ -8,7 +8,7 @@ services:
     image: redis:7-alpine
     container_name: adm-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
     command: >
@@ -56,6 +56,9 @@ services:
     environment:
       - ADM_PORT=8080
       - ADM_GRPC_PORT=9090
+      # Required by /v1/admin/*; unset means those routes refuse.
+      - ADM_ADMIN_TOKEN=${ADM_ADMIN_TOKEN:-}
+      - ADM_ADMIN_TOKEN_PREVIOUS=${ADM_ADMIN_TOKEN_PREVIOUS:-}
       # LLM backend: Ollama by default; set ADM_LLM_MODE=openai + ADM_LLM_API_KEY
       # (e.g. Groq) to use a hosted API instead of the on-box Ollama container.
       - ADM_LLM_MODE=${ADM_LLM_MODE:-ollama}
@@ -93,7 +96,7 @@ services:
     container_name: adm-siem
     image: ghcr.io/jest-test-team/adm-siem:latest
     ports:
-      - "9091:9091"
+      - "127.0.0.1:9091:9091"
     environment:
       - ADM_PORT=9091
       - ADM_REDIS_URL=redis://redis:6379
@@ -120,7 +123,7 @@ services:
     container_name: adm-policy
     image: ghcr.io/jest-test-team/adm-policy:latest
     ports:
-      - "8181:8181"
+      - "127.0.0.1:8181:8181"
     volumes:
       - ./spire/policies:/policies:ro
     command:
@@ -260,9 +263,9 @@ services:
     image: otel/opentelemetry-collector-contrib:latest
     container_name: adm-otel-collector
     ports:
-      - "4317:4317"
-      - "4318:4318"
-      - "8888:8888"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:8888:8888"
     volumes:
       - ./deploy/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
     networks:

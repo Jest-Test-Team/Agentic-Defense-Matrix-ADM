@@ -141,10 +141,10 @@ curl -X POST http://155.248.184.176:8080/v1/tools/execute \
 Admin endpoints:
 
 ```bash
-curl http://155.248.184.176:8080/v1/admin/sessions          # list sessions
-curl http://155.248.184.176:8080/v1/admin/metrics           # metrics
-curl -X POST http://155.248.184.176:8080/v1/admin/revoke/<session_id>
-curl -X POST http://155.248.184.176:8080/v1/admin/update/check
+curl -H "Authorization: Bearer $ADM_ADMIN_TOKEN" http://155.248.184.176:8080/v1/admin/sessions          # list sessions
+curl -H "Authorization: Bearer $ADM_ADMIN_TOKEN" http://155.248.184.176:8080/v1/admin/metrics           # metrics
+curl -H "Authorization: Bearer $ADM_ADMIN_TOKEN" -X POST http://155.248.184.176:8080/v1/admin/revoke/<session_id>
+curl -H "Authorization: Bearer $ADM_ADMIN_TOKEN" -X POST http://155.248.184.176:8080/v1/admin/update/check
 ```
 
 > These endpoints are open to the internet on this deployment. Don't store

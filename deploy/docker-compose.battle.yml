@@ -84,6 +84,7 @@ services:
     environment:
       - ADM_GATEWAY_URL=http://gateway:8080
       - ADM_SIEM_URL=http://siem:9091
+      - ADM_ADMIN_TOKEN=${ADM_ADMIN_TOKEN:-}
       - ADM_ANALYSIS_URL=http://analysis:8090
       - ADM_INGEST_TOKEN=${ADM_INGEST_TOKEN:-}
       - ADM_REDIS_URL=redis://redis:6379
