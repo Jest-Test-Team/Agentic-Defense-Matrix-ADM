@@ -81,14 +81,14 @@ impl ElasticClient {
 
     /// Passthrough search. Returns the raw Elasticsearch response body, or an
     /// error message when disabled.
-    pub async fn search(&self, q: &str) -> Result<serde_json::Value, String> {
+    pub async fn search(&self, query: serde_json::Value) -> Result<serde_json::Value, String> {
         let Some(base) = &self.base else {
             return Err("elastic disabled (ELASTIC_URL unset)".into());
         };
         let url = endpoint(base, &[INDEX, "_search"]);
         let body = serde_json::json!({
             "size": 50,
-            "query": { "query_string": { "query": q } },
+            "query": query,
             "sort": [{ "ts": { "order": "desc" } }]
         });
         self.http
@@ -193,7 +193,7 @@ mod tests {
         es.ensure_index().await;
         es.index(&event("6f9619ff-8b86-d011-b42d-00c04fc964ff"))
             .await;
-        let _ = es.search("*").await;
+        let _ = es.search(serde_json::json!({ "match_all": {} })).await;
         assert_eq!(seen.lock().unwrap().len(), 3);
         assert!(other_seen.lock().unwrap().is_empty());
     }

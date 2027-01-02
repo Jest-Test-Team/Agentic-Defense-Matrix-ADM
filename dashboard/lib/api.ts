@@ -178,7 +178,7 @@ export const api = {
   system: (c: ApiConfig) => getJSON<{ services: SystemService[] }>(`${c.analysis}/api/system`),
   llm: (c: ApiConfig) => getJSON<LlmStatus>(`${c.analysis}/api/llm`),
   // Full-text search over the Elasticsearch (Bonsai) `adm-battle-events` index.
-  // Accepts Lucene query_string syntax; returns the raw ES response, which we
+  // Accepts plain words and field:value filters; returns the raw ES response, which we
   // normalize into { total, hits[] }.
   search: async (c: ApiConfig, q: string): Promise<SearchResult> => {
     const raw = await getJSON<any>(`${c.analysis}/api/search?q=${encodeURIComponent(q || "*")}`);

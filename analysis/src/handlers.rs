@@ -215,10 +215,14 @@ pub async fn llm() -> impl IntoResponse {
 pub async fn ready(State(st): State<Arc<AppState>>) -> impl IntoResponse {
     match sqlx::query("SELECT 1").execute(&st.pool).await {
         Ok(_) => (StatusCode::OK, Json(json!({ "ready": true }))),
-        Err(e) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "ready": false, "error": e.to_string() })),
-        ),
+        Err(e) => {
+            // The database error names hosts and roles: keep it in the log.
+            tracing::warn!("ready check failed: {e}");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "ready": false })),
+            )
+        }
     }
 }
 
@@ -611,8 +615,11 @@ pub async fn search(
     State(st): State<Arc<AppState>>,
     Query(sq): Query<SearchQuery>,
 ) -> impl IntoResponse {
-    let q = if sq.q.is_empty() { "*".to_string() } else { sq.q };
-    match st.elastic.search(&q).await {
+    let query = match crate::query::build(&sq.q) {
+        Ok(query) => query,
+        Err(e) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))),
+    };
+    match st.elastic.search(query).await {
         Ok(v) => (StatusCode::OK, Json(v)),
         Err(e) => (StatusCode::OK, Json(json!({ "error": e, "hint": "set ELASTIC_URL to enable search" }))),
     }

@@ -31,7 +31,8 @@ type Gateway struct {
 	siemClient   *SIEMClient
 	autoUpdate   *autoupdate.Client
 	logger       *zap.Logger
-	sessions     map[string]*Session
+	sessions     *sessionStore
+	adminGuard   *auth.BearerGuard
 }
 
 type Session struct {
@@ -40,6 +41,10 @@ type Session struct {
 	Token        *auth.Token
 	Conversation *ollama.Conversation
 	CreatedAt    time.Time
+
+	lastUsed  time.Time
+	owner     string // client address the session counts against
+	continued bool   // used again with its token
 }
 
 type ChatRequest struct {
@@ -125,7 +130,12 @@ func NewGateway() (*Gateway, error) {
 		siemClient:   NewSIEMClient(),
 		autoUpdate:   autoUpdate,
 		logger:       logger,
-		sessions:     make(map[string]*Session),
+		sessions:     newSessionStore(),
+		adminGuard:   auth.BearerGuardFromEnv("ADM_ADMIN_TOKEN"),
+	}
+
+	for _, warning := range gw.adminGuard.Warnings {
+		logger.Warn(warning)
 	}
 
 	gw.setupRoutes()
@@ -145,15 +155,19 @@ func (gw *Gateway) setupMiddleware() {
 }
 
 func (gw *Gateway) setupRoutes() {
+	// X-Forwarded-For counts only when the peer is on a private network, as the
+	// bundled Caddy proxy is; a public peer cannot choose its own address.
+	gw.echo.IPExtractor = echo.ExtractIPFromXFFHeader()
 	gw.echo.GET("/v1/health", gw.healthHandler)
 	gw.echo.GET("/v1/ready", gw.readyHandler)
 	gw.echo.GET("/v1/version", gw.versionHandler)
-	gw.echo.POST("/v1/chat/completions", gw.chatCompletion)
+	gw.echo.POST("/v1/chat/completions", gw.chatCompletion, middleware.BodyLimit("64K"))
 	gw.echo.POST("/v1/tools/execute", gw.executeTool)
-	gw.echo.POST("/v1/admin/revoke/:session_id", gw.revokeSession)
-	gw.echo.GET("/v1/admin/sessions", gw.listSessions)
-	gw.echo.GET("/v1/admin/metrics", gw.getMetrics)
-	gw.echo.POST("/v1/admin/update/check", gw.checkUpdateHandler)
+	admin := gw.echo.Group("/v1/admin", gw.adminGuard.Middleware())
+	admin.POST("/revoke/:session_id", gw.revokeSession)
+	admin.GET("/sessions", gw.listSessions)
+	admin.GET("/metrics", gw.getMetrics)
+	admin.POST("/update/check", gw.checkUpdateHandler)
 }
 
 func (gw *Gateway) Start(addr string) error {
@@ -249,15 +263,16 @@ func (gw *Gateway) chatCompletion(c echo.Context) error {
 	}
 
 	// Get or create session
-	session, exists := gw.sessions[sessionID]
-	if !exists {
-		session = &Session{
-			ID:           sessionID,
-			AgentRole:    "planner",
-			Conversation: ollama.NewConversation(),
-			CreatedAt:    time.Now(),
-		}
-		gw.sessions[sessionID] = session
+	if len(sessionID) > maxSessionIDLength {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "X-Session-ID is too long"})
+	}
+	session, token, err := gw.sessions.open(sessionID, c.Request().Header.Get(sessionTokenHeader), sessionOwner(c.RealIP()))
+	if err != nil {
+		gw.logger.Error("open session", zap.Error(err))
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "could not open session"})
+	}
+	if token != "" {
+		c.Response().Header().Set(sessionTokenHeader, token)
 	}
 
 	// Add user message to conversation
@@ -354,7 +369,7 @@ func (gw *Gateway) revokeSession(c echo.Context) error {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
 	}
 
-	delete(gw.sessions, sessionID)
+	gw.sessions.remove(sessionID)
 
 	gw.logger.Info("Session revoked", zap.String("session_id", sessionID))
 	return c.JSON(http.StatusOK, map[string]string{"status": "revoked"})
@@ -362,7 +377,7 @@ func (gw *Gateway) revokeSession(c echo.Context) error {
 
 func (gw *Gateway) listSessions(c echo.Context) error {
 	sessions := make([]map[string]interface{}, 0)
-	for _, s := range gw.sessions {
+	for _, s := range gw.sessions.list() {
 		sessions = append(sessions, map[string]interface{}{
 			"id":         s.ID,
 			"role":       s.AgentRole,
@@ -378,7 +393,7 @@ func (gw *Gateway) listSessions(c echo.Context) error {
 
 func (gw *Gateway) getMetrics(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]interface{}{
-		"active_sessions": len(gw.sessions),
+		"active_sessions": gw.sessions.count(),
 		"semantic_stats":  gw.analyzer.GetStats(),
 		"token_count":     gw.tokenManager.ActiveCount(),
 	})

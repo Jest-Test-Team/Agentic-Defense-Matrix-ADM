@@ -160,6 +160,9 @@ func (g *greenTeam) revokeSession(ctx context.Context, attack battle.Event, tria
 	} else {
 		url := g.cfg.gatewayURL + "/v1/admin/revoke/" + attack.SessionID
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+		if token := strings.TrimSpace(os.Getenv("ADM_ADMIN_TOKEN")); token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
 		if resp, err := g.http.Do(req); err != nil {
 			outcome = battle.OutcomeError
 			detail = "revoke failed: " + err.Error()

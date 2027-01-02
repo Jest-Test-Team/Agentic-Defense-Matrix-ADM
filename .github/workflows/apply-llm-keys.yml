@@ -56,7 +56,9 @@ jobs:
             local key="$1" val="$2"
             if grep -q "^$key=" "$ENVF"; then
               # delete old line, append fresh (avoids sed escaping the value)
-              grep -v "^$key=" "$ENVF" > "$ENVF.tmp"
+              # the copy holds every secret: create it mode 600 from the start
+              rm -f "$ENVF.tmp"
+              (umask 077; grep -v "^$key=" "$ENVF" > "$ENVF.tmp")
               mv "$ENVF.tmp" "$ENVF"
             fi
             printf "%s='%s'\n" "$key" "$val" >> "$ENVF"
