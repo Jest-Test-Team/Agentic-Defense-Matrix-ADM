@@ -48,8 +48,10 @@ export default {
     try {
       res = await fetch(upstream, init);
     } catch (e) {
+      // The detail names internal addresses: keep it in the Worker log.
+      console.error("upstream unreachable", upstream, e);
       return new Response(
-        JSON.stringify({ error: "upstream unreachable", upstream, detail: String(e) }),
+        JSON.stringify({ error: "upstream unreachable" }),
         { status: 502, headers: { "Content-Type": "application/json", ...CORS } },
       );
     }

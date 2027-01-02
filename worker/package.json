@@ -2,7 +2,9 @@
   "name": "adm-api-proxy",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
+    "test": "node --test",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "tail": "wrangler tail"
@@ -12,6 +14,7 @@
   },
   "overrides": {
     "undici": "^7.30.1",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "ws": "^8.23.4"
   }
 }

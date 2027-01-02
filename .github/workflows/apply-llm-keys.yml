@@ -15,6 +15,9 @@ name: Apply LLM keys (live box)
 on:
   workflow_dispatch:
 
+# No checkout and no GitHub API calls: the job only talks to the box over SSH.
+permissions: {}
+
 jobs:
   patch:
     runs-on: ubuntu-latest

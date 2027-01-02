@@ -16,28 +16,20 @@ RUN go mod download
 COPY . .
 
 # Build all service binaries
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -ldflags="-w -s" -o /bin/adm-gateway ./cmd/gateway
-
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -ldflags="-w -s" -o /bin/adm-siem ./cmd/siem_engine
-
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -ldflags="-w -s" -o /bin/adm-planner ./cmd/agent/planner
-
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -ldflags="-w -s" -o /bin/adm-executor ./cmd/agent/executor
-
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -ldflags="-w -s" -o /bin/adm-summarizer ./cmd/agent/summarizer
-
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+RUN export CGO_ENABLED=0 GOOS=linux GOARCH=amd64 && \
+    go build -ldflags="-w -s" -o /bin/adm-gateway ./cmd/gateway && \
+    go build -ldflags="-w -s" -o /bin/adm-siem ./cmd/siem_engine && \
+    go build -ldflags="-w -s" -o /bin/adm-planner ./cmd/agent/planner && \
+    go build -ldflags="-w -s" -o /bin/adm-executor ./cmd/agent/executor && \
+    go build -ldflags="-w -s" -o /bin/adm-summarizer ./cmd/agent/summarizer && \
     go build -ldflags="-w -s" -o /bin/adm-control-plane ./cmd/control_plane
 
 # ============================================
 # Runtime stages
 # ============================================
-FROM gcr.io/distroless/static-debian12 AS runtime
+# Pinned by digest (multi-arch index of static-debian12:latest). Bump to pick
+# up base image updates.
+FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2 AS runtime
 
 COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/

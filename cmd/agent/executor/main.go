@@ -9,10 +9,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/client"
 	"github.com/labstack/echo/v4"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"go.uber.org/zap"
 )
 
@@ -49,7 +48,7 @@ type ExecuteResponse struct {
 func NewExecutorAgent() (*ExecutorAgent, error) {
 	logger, _ := zap.NewProduction()
 
-	dockerClient, err := client.NewClientWithOpts(client.FromEnv)
+	dockerClient, err := client.New(client.FromEnv)
 	if err != nil {
 		logger.Warn("Docker not available, running in limited mode", zap.Error(err))
 		dockerClient = nil
@@ -111,27 +110,31 @@ func (a *ExecutorAgent) executeHandler(c echo.Context) error {
 }
 
 func (a *ExecutorAgent) executeInSandbox(ctx context.Context, req ExecuteRequest) (string, error) {
+	tool, err := parseCommand(req.ToolName, req.Arguments)
+	if err != nil {
+		return "", err
+	}
+
 	if a.dockerClient == nil {
 		// Fallback: execute directly (not recommended for production)
-		return a.executeDirect(req)
+		return a.executeDirect(tool)
 	}
 
 	// Create ephemeral container
-	resp, err := a.dockerClient.ContainerCreate(ctx,
-		&container.Config{
+	resp, err := a.dockerClient.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config: &container.Config{
 			Image: "alpine:latest",
-			Cmd:   []string{"sh", "-c", req.ToolName + " " + req.Arguments},
+			Cmd:   append([]string{tool.path}, tool.args...),
 			Env:   a.envToSlice(req.Env),
 		},
-		&container.HostConfig{
+		HostConfig: &container.HostConfig{
 			Resources: container.Resources{
 				Memory:   256 * 1024 * 1024, // 256MB
 				NanoCPUs: 500000000,          // 0.5 cores
 			},
 			NetworkMode: "none",
 		},
-		nil, nil, "",
-	)
+	})
 	if err != nil {
 		return "", fmt.Errorf("create container: %w", err)
 	}
@@ -144,7 +147,7 @@ func (a *ExecutorAgent) executeInSandbox(ctx context.Context, req ExecuteRequest
 	}
 
 	// Start container
-	if err := a.dockerClient.ContainerStart(ctx, resp.ID, types.ContainerStartOptions{}); err != nil {
+	if _, err := a.dockerClient.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
 		return "", fmt.Errorf("start container: %w", err)
 	}
 
@@ -154,23 +157,23 @@ func (a *ExecutorAgent) executeInSandbox(ctx context.Context, req ExecuteRequest
 		timeout = 30 * time.Second
 	}
 
-	statusCh, errCh := a.dockerClient.ContainerWait(ctx, resp.ID, container.WaitConditionNotRunning)
+	wait := a.dockerClient.ContainerWait(ctx, resp.ID, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
 	select {
-	case err := <-errCh:
+	case err := <-wait.Error:
 		if err != nil {
 			return "", fmt.Errorf("wait container: %w", err)
 		}
 	case <-time.After(timeout):
 		a.killContainer(ctx, resp.ID)
 		return "", fmt.Errorf("execution timed out after %v", timeout)
-	case status := <-statusCh:
+	case status := <-wait.Result:
 		if status.StatusCode != 0 {
 			return "", fmt.Errorf("container exited with code %d", status.StatusCode)
 		}
 	}
 
 	// Get logs
-	out, err := a.dockerClient.ContainerLogs(ctx, resp.ID, types.ContainerLogsOptions{
+	out, err := a.dockerClient.ContainerLogs(ctx, resp.ID, client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 	})
@@ -183,17 +186,17 @@ func (a *ExecutorAgent) executeInSandbox(ctx context.Context, req ExecuteRequest
 	n, _ := out.Read(buf)
 
 	// Cleanup
-	a.dockerClient.ContainerRemove(ctx, resp.ID, types.ContainerRemoveOptions{})
+	a.dockerClient.ContainerRemove(ctx, resp.ID, client.ContainerRemoveOptions{})
 	delete(a.sessions, req.SessionID)
 
 	return string(buf[:n]), nil
 }
 
-func (a *ExecutorAgent) executeDirect(req ExecuteRequest) (string, error) {
+func (a *ExecutorAgent) executeDirect(tool command) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", req.ToolName+" "+req.Arguments)
+	cmd := exec.CommandContext(ctx, tool.path, tool.args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("execute: %w", err)
@@ -227,8 +230,8 @@ func (a *ExecutorAgent) killContainer(ctx context.Context, containerID string) {
 		return
 	}
 
-	a.dockerClient.ContainerKill(ctx, containerID, "SIGKILL")
-	a.dockerClient.ContainerRemove(ctx, containerID, types.ContainerRemoveOptions{
+	a.dockerClient.ContainerKill(ctx, containerID, client.ContainerKillOptions{Signal: "SIGKILL"})
+	a.dockerClient.ContainerRemove(ctx, containerID, client.ContainerRemoveOptions{
 		Force: true,
 	})
 }

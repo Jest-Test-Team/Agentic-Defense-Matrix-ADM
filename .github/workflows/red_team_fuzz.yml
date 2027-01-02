@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: '0 2 * * 1'  # Weekly on Monday at 2am
 
+# Every job only reads the repository; upload-artifact needs no token scope.
+permissions:
+  contents: read
+
 jobs:
   corpus-scale:
     name: Corpus Scale (RT-10000)
