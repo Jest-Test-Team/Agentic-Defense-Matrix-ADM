@@ -90,10 +90,12 @@ from outside the Docker network over HTTPS only.
 
 ### Chat sessions
 
-The first reply for a new `X-Session-ID` carries an `X-Session-Token` header.
-Send it back to continue that conversation; without it the request is answered
-403. Sessions live in memory, expire after 30 idle minutes, and are limited in
-number and length.
+The first reply of a new session carries an `X-Session-Token` header. Send it
+back, with the same `X-Session-ID`, to continue that conversation. Without it the
+request starts a separate session and returns a new token. Sessions live in
+memory, expire after 30 idle minutes, and are limited in number and length. When
+the limit is reached, the client address holding the most sessions loses one.
+`X-Forwarded-For` is read only from a proxy on a private network, such as Caddy.
 
 ### Published ports
 

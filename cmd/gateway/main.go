@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,8 +42,9 @@ type Session struct {
 	Conversation *ollama.Conversation
 	CreatedAt    time.Time
 
-	lastUsed time.Time
-	key      [32]byte // digest of the session token
+	lastUsed  time.Time
+	owner     string // client address the session counts against
+	continued bool   // used again with its token
 }
 
 type ChatRequest struct {
@@ -155,6 +155,9 @@ func (gw *Gateway) setupMiddleware() {
 }
 
 func (gw *Gateway) setupRoutes() {
+	// X-Forwarded-For counts only when the peer is on a private network, as the
+	// bundled Caddy proxy is; a public peer cannot choose its own address.
+	gw.echo.IPExtractor = echo.ExtractIPFromXFFHeader()
 	gw.echo.GET("/v1/health", gw.healthHandler)
 	gw.echo.GET("/v1/ready", gw.readyHandler)
 	gw.echo.GET("/v1/version", gw.versionHandler)
@@ -263,10 +266,7 @@ func (gw *Gateway) chatCompletion(c echo.Context) error {
 	if len(sessionID) > maxSessionIDLength {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "X-Session-ID is too long"})
 	}
-	session, token, err := gw.sessions.open(sessionID, c.Request().Header.Get(sessionTokenHeader))
-	if errors.Is(err, errSessionNotYours) {
-		return c.JSON(http.StatusForbidden, map[string]string{"error": err.Error()})
-	}
+	session, token, err := gw.sessions.open(sessionID, c.Request().Header.Get(sessionTokenHeader), sessionOwner(c.RealIP()))
 	if err != nil {
 		gw.logger.Error("open session", zap.Error(err))
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "could not open session"})

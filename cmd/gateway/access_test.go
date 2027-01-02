@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -89,15 +90,21 @@ func TestSessionCanOnlyBeContinuedWithItsToken(t *testing.T) {
 		t.Fatalf("first request: %d, token %q", first.Code, token)
 	}
 	for _, other := range []string{"", "guess"} {
-		if rec := chat(other); rec.Code != http.StatusForbidden {
-			t.Errorf("continuing with %q: %d", other, rec.Code)
+		rec := chat(other)
+		if issued := rec.Header().Get("X-Session-Token"); rec.Code != http.StatusOK || issued == "" || issued == token {
+			t.Errorf("with %q: %d, token %q; want a separate session", other, rec.Code, issued)
 		}
 	}
 	if rec := chat(token); rec.Code != http.StatusOK {
 		t.Fatalf("owner: %d %s", rec.Code, rec.Body)
 	}
-	if got := gw.sessions.list()[0].Conversation.Length(); got != 4 {
-		t.Errorf("history has %d messages, want the owner's 4", got)
+	var lengths []int
+	for _, session := range gw.sessions.list() {
+		lengths = append(lengths, session.Conversation.Length())
+	}
+	slices.Sort(lengths)
+	if !slices.Equal(lengths, []int{2, 2, 4}) {
+		t.Errorf("history lengths %v, want the owner's 4 and two separate sessions", lengths)
 	}
 }
 
@@ -116,7 +123,7 @@ func TestSessionStoreIsBounded(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, _, err := store.open(fmt.Sprint(i), ""); err != nil {
+			if _, _, err := store.open(fmt.Sprint(i), "", "one"); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -128,7 +135,7 @@ func TestSessionStoreIsBounded(t *testing.T) {
 
 	// An idle session is gone: the same id starts afresh with a new token.
 	clock = clock.Add(sessionIdleTimeout)
-	if _, token, err := store.open("1", ""); err != nil || token == "" {
+	if _, token, err := store.open("1", "", "one"); err != nil || token == "" {
 		t.Fatalf("expired session: %q %v", token, err)
 	}
 }

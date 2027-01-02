@@ -3,9 +3,8 @@ package main
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
-	"errors"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -24,30 +23,33 @@ const (
 	sessionTokenHeader = "X-Session-Token"
 )
 
-var errSessionNotYours = errors.New("session exists and " + sessionTokenHeader + " does not match")
+// sessionKey identifies a session by the id the client chose and the digest of
+// the token it was issued. Clients that choose the same id get separate sessions.
+type sessionKey struct {
+	id     string
+	digest [sha256.Size]byte
+}
 
 type sessionStore struct {
 	mu       sync.Mutex
-	sessions map[string]*Session
+	sessions map[sessionKey]*Session
 	now      func() time.Time
 }
 
 func newSessionStore() *sessionStore {
-	return &sessionStore{sessions: make(map[string]*Session), now: time.Now}
+	return &sessionStore{sessions: make(map[sessionKey]*Session), now: time.Now}
 }
 
-// open returns the session for id. For a new session it also returns the token
-// that the caller has to send to continue it.
-func (s *sessionStore) open(id, token string) (*Session, string, error) {
+// open continues the session that id and token name. Without a matching token it
+// starts a new one and returns the token the caller needs to continue it. owner
+// is the client the session is counted against when the store is full.
+func (s *sessionStore) open(id, token, owner string) (*Session, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := s.now()
-	if session, ok := s.sessions[id]; ok && now.Sub(session.lastUsed) < sessionIdleTimeout {
-		presented := sha256.Sum256([]byte(token))
-		if subtle.ConstantTimeCompare(presented[:], session.key[:]) != 1 {
-			return nil, "", errSessionNotYours
-		}
+	if session, ok := s.sessions[sessionKey{id, sha256.Sum256([]byte(token))}]; ok && now.Sub(session.lastUsed) < sessionIdleTimeout {
+		session.continued = true
 		session.lastUsed = now
 		session.Conversation.TruncateToLimit(maxSessionMessages)
 		return session, "", nil
@@ -58,42 +60,82 @@ func (s *sessionStore) open(id, token string) (*Session, string, error) {
 		return nil, "", err
 	}
 	issued := hex.EncodeToString(secret)
-	s.makeRoom(now)
+	s.makeRoom(now, owner)
 	session := &Session{
 		ID:           id,
 		AgentRole:    "planner",
 		Conversation: ollama.NewConversation(),
 		CreatedAt:    now,
 		lastUsed:     now,
-		key:          sha256.Sum256([]byte(issued)),
+		owner:        owner,
 	}
-	s.sessions[id] = session
+	s.sessions[sessionKey{id, sha256.Sum256([]byte(issued))}] = session
 	return session, issued, nil
 }
 
-// makeRoom drops idle sessions and, if the store is still full, the one unused
-// for longest. The caller holds the lock.
-func (s *sessionStore) makeRoom(now time.Time) {
+// makeRoom drops idle sessions and, if the store is still full, one session of
+// the owner that holds the most, counting the session about to be added. A
+// client that opens many sessions therefore displaces its own. Among those, a
+// session never continued goes first, then the one unused for longest. The
+// caller holds the lock.
+func (s *sessionStore) makeRoom(now time.Time, newOwner string) {
 	if len(s.sessions) < maxSessions {
 		return
 	}
-	oldestID, oldest := "", now
-	for id, session := range s.sessions {
+	held := map[string]int{newOwner: 1}
+	for key, session := range s.sessions {
 		if now.Sub(session.lastUsed) >= sessionIdleTimeout {
-			delete(s.sessions, id)
-		} else if !session.lastUsed.After(oldest) {
-			oldestID, oldest = id, session.lastUsed
+			delete(s.sessions, key)
+		} else {
+			held[session.owner]++
 		}
 	}
-	if len(s.sessions) >= maxSessions {
-		delete(s.sessions, oldestID)
+	if len(s.sessions) < maxSessions {
+		return
 	}
+	var victimKey sessionKey
+	var victim *Session
+	for key, session := range s.sessions {
+		if victim == nil || evictBefore(session, victim, held) {
+			victimKey, victim = key, session
+		}
+	}
+	delete(s.sessions, victimKey)
+}
+
+// evictBefore reports whether a should be dropped in preference to b.
+func evictBefore(a, b *Session, held map[string]int) bool {
+	if held[a.owner] != held[b.owner] {
+		return held[a.owner] > held[b.owner]
+	}
+	if a.continued != b.continued {
+		return !a.continued
+	}
+	return a.lastUsed.Before(b.lastUsed)
+}
+
+// sessionOwner groups a client address for the limit above. An IPv6 client
+// usually has a whole /64, so those addresses count as one.
+func sessionOwner(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || !addr.Is6() || addr.Is4In6() {
+		return ip
+	}
+	prefix, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
 }
 
 func (s *sessionStore) remove(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.sessions, id)
+	for key := range s.sessions {
+		if key.id == id {
+			delete(s.sessions, key)
+		}
+	}
 }
 
 func (s *sessionStore) list() []*Session {
