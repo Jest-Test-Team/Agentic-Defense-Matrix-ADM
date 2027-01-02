@@ -60,6 +60,32 @@ Rationale:
 | `ELASTIC_URL` | *(optional)* Elastic-compatible endpoint | `https://user:pw@xxx.bonsaisearch.net` |
 | `ADM_GATEWAY_URL` | target gateway | `http://gateway:8080` (in-compose) |
 
+### Service tokens
+
+`POST /ingest` (analysis) and `POST /execute`, `POST /kill` (executor) require
+`Authorization: Bearer <token>`. There is no default value: a service with no
+token of at least 32 characters answers 503 and says which variable is missing.
+
+| Variable | Used by |
+|----------|---------|
+| `ADM_INGEST_TOKEN` | analysis, redteam, greenteam. `battle-up.sh` generates one into `battle.env` if unset |
+| `ADM_EXECUTOR_TOKEN` | executor and whoever calls it. Set it yourself: `openssl rand -hex 32` |
+
+To rotate, set the new value as the token and the old one as `..._PREVIOUS`, run
+`battle-up.sh`, check the dashboard, then remove `..._PREVIOUS` and run it again.
+
+Upgrading a running box (once the image build for the change has finished):
+
+```bash
+sudo git config --global --add safe.directory /opt/adm/repo
+sudo git -C /opt/adm/repo pull --ff-only
+sudo bash /opt/adm/repo/deploy/scripts/battle-up.sh
+```
+
+Use `battle-up.sh` for this, not the "Apply LLM keys" workflow: that recreates
+analysis but not the red and green teams, which need the same token. Send events
+from outside the Docker network over HTTPS only.
+
 ### LLM backend (Ollama vs hosted Groq)
 
 The gateway and agents build their LLM client from `pkg/ollama.NewClientFromEnv()`,
@@ -230,7 +256,7 @@ may still be generated.
 Crate `analysis/` (axum). Single binary = backend + static frontend.
 
 ### Backend (be)
-- `POST /ingest` — accept a `BattleEvent`; write row to Postgres `battle_events`
+- `POST /ingest` (needs `ADM_INGEST_TOKEN`, see below) — accept a `BattleEvent`; write row to Postgres `battle_events`
   and index the same doc into Elasticsearch `adm-battle-events`. Also re-publishes
   to the SSE hub.
 - `GET /api/timeline?limit=` — recent correlated sessions (attack +
@@ -241,7 +267,9 @@ Crate `analysis/` (axum). Single binary = backend + static frontend.
   remediated; **block rate**, **detection rate**, **mean time to remediate
   (MTTR)**; per-technique and per-mutation breakdown (Elasticsearch aggregations,
   Postgres fallback).
-- `GET /api/search?q=` — full-text/agg passthrough to Elasticsearch.
+- `GET /api/search?q=` — search through Elasticsearch: plain words, or
+  `field:value` filters (`team`, `kind`, `technique`, `outcome`, `target`,
+  `session_id`), up to 200 characters.
 - `GET /api/stream` — Server-Sent-Events live feed.
 - `GET /health`, `GET /ready`.
 
