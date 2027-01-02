@@ -21,6 +21,15 @@ adm-control-plane
 /control_plane
 /greenteam_agent
 /redteam_agent
+# The same output when `go build` runs inside a command folder.
+/cmd/gateway/gateway
+/cmd/siem_engine/siem_engine
+/cmd/control_plane/control_plane
+/cmd/greenteam_agent/greenteam_agent
+/cmd/redteam_agent/redteam_agent
+/cmd/agent/planner/planner
+/cmd/agent/executor/executor
+/cmd/agent/summarizer/summarizer
 *.msi
 *.pkg
 
@@ -53,6 +62,19 @@ daemon_watchdog/target/
 *.pem
 *.crt
 *.cert
+*.env
+!*.env.example
+*.tfstate*
+*.tfvars
+*.tfplan
+id_rsa*
+id_ed25519*
+oci_api_key*
+*.p12
+*.pfx
+kubeconfig
+.npmrc
+.netrc
 
 # Terraform
 **/.terraform/
