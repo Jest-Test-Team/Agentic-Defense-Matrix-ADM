@@ -93,9 +93,14 @@ from outside the Docker network over HTTPS only.
 The first reply of a new session carries an `X-Session-Token` header. Send it
 back, with the same `X-Session-ID`, to continue that conversation. Without it the
 request starts a separate session and returns a new token. Sessions live in
-memory, expire after 30 idle minutes, and are limited in number and length. When
-the limit is reached, the client address holding the most sessions loses one.
-`X-Forwarded-For` is read only from a proxy on a private network, such as Caddy.
+memory and expire after 30 idle minutes. There are at most 500, each keeps its
+last 20 messages, and all message text together is limited to 32 MiB. When a limit
+is reached, the client address holding the most (sessions or bytes) loses one.
+
+The gateway reads `X-Forwarded-For` only from the hosts named in
+`ADM_TRUSTED_PROXY` (names or IP addresses, comma separated). The battle overlay
+sets it to `caddy`. When it is unset or cannot be resolved, the header is ignored
+and everyone behind a proxy counts as one client address.
 
 ### Published ports
 

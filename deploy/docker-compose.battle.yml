@@ -135,6 +135,9 @@ services:
   # "unhealthy" despite working. Disable those healthchecks in the battle
   # deployment (the services are exercised directly by the red team + dashboard).
   gateway:
+    environment:
+      # Caddy (below) is the only peer whose X-Forwarded-For is believed.
+      - ADM_TRUSTED_PROXY=${ADM_TRUSTED_PROXY-caddy}
     healthcheck:
       disable: true
   siem:

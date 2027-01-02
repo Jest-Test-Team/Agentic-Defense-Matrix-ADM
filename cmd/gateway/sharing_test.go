@@ -63,8 +63,9 @@ func TestOneCallerCannotDisplaceOrBlockAnother(t *testing.T) {
 }
 
 func TestCallersBehindTheProxyAreToldApart(t *testing.T) {
-	gw := newTestGateway(t)
 	const proxy = "172.18.0.5"
+	t.Setenv("ADM_TRUSTED_PROXY", proxy)
+	gw := newTestGateway(t)
 	token := chatFrom(gw, proxy, "198.51.100.7", "mine", "").Header().Get("X-Session-Token")
 	busy(t, gw, proxy, "203.0.113.9")
 	kept(t, chatFrom(gw, proxy, "198.51.100.7", "mine", token))
@@ -78,4 +79,26 @@ func TestForwardedForFromAPublicPeerIsIgnored(t *testing.T) {
 		chatFrom(gw, "203.0.113.9", fmt.Sprintf("2001:db8:%x::1", i), fmt.Sprint(i), "")
 	}
 	kept(t, chatFrom(gw, "198.51.100.7", "", "mine", token))
+}
+
+func TestOnlyTheNamedProxyMaySayWhoTheClientIs(t *testing.T) {
+	for _, tc := range []struct{ trusted, peer, want string }{
+		{"", "172.18.0.5", "172.18.0.5"},
+		{"172.18.0.5", "172.18.0.5", "198.51.100.7"},
+		{"172.18.0.5", "172.18.0.9", "172.18.0.9"},
+		{"172.18.0.5", "127.0.0.1", "127.0.0.1"},
+		{"localhost", "127.0.0.1", "198.51.100.7"},
+		{"no-such-host.invalid", "172.18.0.5", "172.18.0.5"},
+		{"no-such-host.invalid, 172.18.0.5", "172.18.0.5", "198.51.100.7"},
+	} {
+		t.Setenv("ADM_TRUSTED_PROXY", tc.trusted)
+		gw := newTestGateway(t)
+		req := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
+		req.RemoteAddr = tc.peer + ":40000"
+		// The proxy appends the address it saw; anything before it came from the client.
+		req.Header.Set("X-Forwarded-For", "192.0.2.1, 198.51.100.7")
+		if got := gw.echo.NewContext(req, httptest.NewRecorder()).RealIP(); got != tc.want {
+			t.Errorf("trusted %q, peer %s: client %s, want %s", tc.trusted, tc.peer, got, tc.want)
+		}
+	}
 }
