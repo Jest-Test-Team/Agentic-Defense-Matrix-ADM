@@ -17,6 +17,8 @@ const (
 	sessionIdleTimeout = 30 * time.Minute
 	maxSessionMessages = 20
 	maxSessionIDLength = 128
+	// maxStoredBytes bounds the message text of all sessions together.
+	maxStoredBytes = 32 << 20
 
 	// sessionTokenHeader carries the secret issued with a new session. Only its
 	// holder can continue that session: the session id alone is not enough.
@@ -33,6 +35,7 @@ type sessionKey struct {
 type sessionStore struct {
 	mu       sync.Mutex
 	sessions map[sessionKey]*Session
+	bytes    int // message text held by all sessions
 	now      func() time.Time
 }
 
@@ -51,7 +54,6 @@ func (s *sessionStore) open(id, token, owner string) (*Session, string, error) {
 	if session, ok := s.sessions[sessionKey{id, sha256.Sum256([]byte(token))}]; ok && now.Sub(session.lastUsed) < sessionIdleTimeout {
 		session.continued = true
 		session.lastUsed = now
-		session.Conversation.TruncateToLimit(maxSessionMessages)
 		return session, "", nil
 	}
 
@@ -68,42 +70,85 @@ func (s *sessionStore) open(id, token, owner string) (*Session, string, error) {
 		CreatedAt:    now,
 		lastUsed:     now,
 		owner:        owner,
+		key:          sessionKey{id, sha256.Sum256([]byte(issued))},
 	}
-	s.sessions[sessionKey{id, sha256.Sum256([]byte(issued))}] = session
+	s.sessions[session.key] = session
 	return session, issued, nil
+}
+
+// record adds one message to a session and keeps the store within its byte
+// limit. add is the Conversation method for the message's role.
+func (s *sessionStore) record(session *Session, add func(string), content string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	add(content)
+	session.Conversation.TruncateToLimit(maxSessionMessages)
+	if s.sessions[session.key] != session {
+		return // dropped while this request was running
+	}
+	size := 0
+	for _, m := range session.Conversation.Messages() {
+		size += len(m.Role) + len(m.Content)
+	}
+	s.bytes += size - session.bytes
+	session.bytes = size
+
+	for s.bytes > maxStoredBytes {
+		held := map[string]int{}
+		for _, other := range s.sessions {
+			held[other.owner] += other.bytes
+		}
+		victim := s.victim(session, held)
+		if victim == nil {
+			victim = session // nothing else left to drop
+		}
+		s.drop(victim)
+	}
 }
 
 // makeRoom drops idle sessions and, if the store is still full, one session of
 // the owner that holds the most, counting the session about to be added. A
-// client that opens many sessions therefore displaces its own. Among those, a
-// session never continued goes first, then the one unused for longest. The
-// caller holds the lock.
+// client that opens many sessions therefore displaces its own. The caller holds
+// the lock.
 func (s *sessionStore) makeRoom(now time.Time, newOwner string) {
 	if len(s.sessions) < maxSessions {
 		return
 	}
 	held := map[string]int{newOwner: 1}
-	for key, session := range s.sessions {
+	for _, session := range s.sessions {
 		if now.Sub(session.lastUsed) >= sessionIdleTimeout {
-			delete(s.sessions, key)
+			s.drop(session)
 		} else {
 			held[session.owner]++
 		}
 	}
-	if len(s.sessions) < maxSessions {
-		return
+	if len(s.sessions) >= maxSessions {
+		s.drop(s.victim(nil, held))
 	}
-	var victimKey sessionKey
-	var victim *Session
-	for key, session := range s.sessions {
-		if victim == nil || evictBefore(session, victim, held) {
-			victimKey, victim = key, session
-		}
-	}
-	delete(s.sessions, victimKey)
 }
 
-// evictBefore reports whether a should be dropped in preference to b.
+// victim picks the session to drop, other than keep. held is what each owner has
+// of the resource that ran out: sessions or bytes. The caller holds the lock.
+func (s *sessionStore) victim(keep *Session, held map[string]int) *Session {
+	var victim *Session
+	for _, session := range s.sessions {
+		if session != keep && (victim == nil || evictBefore(session, victim, held)) {
+			victim = session
+		}
+	}
+	return victim
+}
+
+// drop removes a session. The caller holds the lock.
+func (s *sessionStore) drop(session *Session) {
+	s.bytes -= session.bytes
+	delete(s.sessions, session.key)
+}
+
+// evictBefore reports whether a should be dropped in preference to b: first by
+// what its owner holds, then a session never continued, then the one unused for
+// longest.
 func evictBefore(a, b *Session, held map[string]int) bool {
 	if held[a.owner] != held[b.owner] {
 		return held[a.owner] > held[b.owner]
@@ -131,9 +176,9 @@ func sessionOwner(ip string) string {
 func (s *sessionStore) remove(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for key := range s.sessions {
+	for key, session := range s.sessions {
 		if key.id == id {
-			delete(s.sessions, key)
+			s.drop(session)
 		}
 	}
 }

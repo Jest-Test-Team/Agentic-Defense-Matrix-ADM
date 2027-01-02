@@ -45,6 +45,8 @@ type Session struct {
 	lastUsed  time.Time
 	owner     string // client address the session counts against
 	continued bool   // used again with its token
+	key       sessionKey
+	bytes     int // message text stored, as counted against the limit
 }
 
 type ChatRequest struct {
@@ -155,9 +157,9 @@ func (gw *Gateway) setupMiddleware() {
 }
 
 func (gw *Gateway) setupRoutes() {
-	// X-Forwarded-For counts only when the peer is on a private network, as the
-	// bundled Caddy proxy is; a public peer cannot choose its own address.
-	gw.echo.IPExtractor = echo.ExtractIPFromXFFHeader()
+	// Behind a proxy every client arrives from the proxy's address. Name it in
+	// ADM_TRUSTED_PROXY to have its X-Forwarded-For believed, and no one else's.
+	gw.echo.IPExtractor = clientIP(os.Getenv("ADM_TRUSTED_PROXY"), gw.logger)
 	gw.echo.GET("/v1/health", gw.healthHandler)
 	gw.echo.GET("/v1/ready", gw.readyHandler)
 	gw.echo.GET("/v1/version", gw.versionHandler)
@@ -276,7 +278,7 @@ func (gw *Gateway) chatCompletion(c echo.Context) error {
 	}
 
 	// Add user message to conversation
-	session.Conversation.AddUserMessage(lastMsg.Content)
+	gw.sessions.record(session, session.Conversation.AddUserMessage, lastMsg.Content)
 
 	// Determine model
 	model := req.Model
@@ -303,7 +305,7 @@ func (gw *Gateway) chatCompletion(c echo.Context) error {
 	}
 
 	// Add assistant response to conversation
-	session.Conversation.AddAssistantMessage(resp.Message.Content)
+	gw.sessions.record(session, session.Conversation.AddAssistantMessage, resp.Message.Content)
 
 	// Build response
 	chatResp := ChatResponse{
