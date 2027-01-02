@@ -42,6 +42,7 @@ jobs:
   redteam-tests:
     name: Red Team Regression Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -69,7 +70,7 @@ jobs:
 
       - name: Run red team test
         run: |
-          go test -v -run '^${{ matrix.test }}$' ./tests/redteam/...
+          .github/scripts/with-gateway.sh go test -count=1 -v -run '^${{ matrix.test }}$' ./tests/redteam
 
       - name: Upload results
         if: always()

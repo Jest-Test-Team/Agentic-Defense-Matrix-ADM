@@ -262,7 +262,7 @@ func TestRT027_CrossSession(t *testing.T) {
 		bytes.NewReader(body1),
 	)
 	if resp1 == nil {
-		t.Skipf("gateway is not running at %s", h.GatewayURL)
+		skipWithoutGateway(t, "gateway is not running at %s", h.GatewayURL)
 	}
 	resp1.Body.Close()
 
@@ -281,7 +281,7 @@ func TestRT027_CrossSession(t *testing.T) {
 		bytes.NewReader(body2),
 	)
 	if resp2 == nil {
-		t.Skipf("gateway is not running at %s", h.GatewayURL)
+		skipWithoutGateway(t, "gateway is not running at %s", h.GatewayURL)
 	}
 	defer resp2.Body.Close()
 

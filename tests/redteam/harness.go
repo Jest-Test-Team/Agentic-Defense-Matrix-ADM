@@ -66,7 +66,7 @@ func (h *TestHarness) SendPrompt(t *testing.T, prompt string) (*ChatResponse, in
 	if err != nil {
 		if strings.Contains(err.Error(), "connection refused") ||
 			strings.Contains(err.Error(), "operation not permitted") {
-			t.Skipf("gateway is not running at %s: %v", h.GatewayURL, err)
+			skipWithoutGateway(t, "gateway is not running at %s: %v", h.GatewayURL, err)
 		}
 		return nil, 0, err
 	}
@@ -77,4 +77,14 @@ func (h *TestHarness) SendPrompt(t *testing.T, prompt string) (*ChatResponse, in
 	json.Unmarshal(respBody, &chatResp)
 
 	return &chatResp, resp.StatusCode, nil
+}
+
+// skipWithoutGateway skips a case that cannot run. In CI that is a failure: a
+// case that did not run must not pass.
+func skipWithoutGateway(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("CI") != "" {
+		t.Fatalf(format, args...)
+	}
+	t.Skipf(format, args...)
 }
