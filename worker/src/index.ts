@@ -20,7 +20,8 @@ export interface Env {
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, X-Session-ID, Authorization",
+  "Access-Control-Allow-Headers": "Content-Type, X-Session-ID, X-Session-Token, Authorization",
+  "Access-Control-Expose-Headers": "X-Session-Token",
   "Access-Control-Max-Age": "86400",
 };
 
