@@ -52,6 +52,7 @@ services:
     container_name: adm-redteam
     environment:
       - ADM_GATEWAY_URL=http://gateway:8080
+      - ADM_REDTEAM_TOKEN=${ADM_REDTEAM_TOKEN:-}
       - ADM_ANALYSIS_URL=http://analysis:8090
       - ADM_INGEST_TOKEN=${ADM_INGEST_TOKEN:-}
       - ADM_REDIS_URL=redis://redis:6379

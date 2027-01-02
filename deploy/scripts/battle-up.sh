@@ -7,7 +7,7 @@
 #                        Postgres-only when unset.
 #   ADM_OLLAMA_MODEL   - tiny model to pull for the 1 GB micro (default below).
 #
-# ADM_INGEST_TOKEN and ADM_ADMIN_TOKEN are generated into the env file if unset.
+# ADM_INGEST_TOKEN, ADM_ADMIN_TOKEN and ADM_REDTEAM_TOKEN are generated into the env file if unset.
 #
 # Values may be exported in the environment or placed in /opt/adm/battle.env
 # (cloud-init writes that file when a DATABASE_URL is provided via Terraform).
@@ -54,6 +54,7 @@ ensure_token() {
 }
 ensure_token ADM_INGEST_TOKEN # red/green events into the analysis engine
 ensure_token ADM_ADMIN_TOKEN  # green team session revocation on the gateway
+ensure_token ADM_REDTEAM_TOKEN # the red team's own chat allowance on the gateway
 
 cd "$REPO"
 BATTLE=(docker compose -f docker-compose.yml -f deploy/docker-compose.battle.yml)

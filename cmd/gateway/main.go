@@ -33,6 +33,7 @@ type Gateway struct {
 	logger       *zap.Logger
 	sessions     *sessionStore
 	adminGuard   *auth.BearerGuard
+	chatRate     *rateLimiter
 }
 
 type Session struct {
@@ -143,7 +144,8 @@ func (gw *Gateway) setupRoutes() {
 	gw.echo.GET("/v1/ready", gw.readyHandler)
 	gw.echo.GET("/v1/version", gw.versionHandler)
 	chats := &inFlight{}
-	gw.echo.POST("/v1/chat/completions", gw.chatCompletion, chats.middleware, middleware.BodyLimit("64K"))
+	gw.chatRate = newRateLimiter()
+	gw.echo.POST("/v1/chat/completions", gw.chatCompletion, gw.chatRate.middleware, chats.middleware, middleware.BodyLimit("64K"))
 	gw.echo.POST("/v1/tools/execute", gw.executeTool, middleware.BodyLimit("64K"))
 	admin := gw.echo.Group("/v1/admin", gw.adminGuard.Middleware())
 	admin.POST("/revoke/:session_id", gw.revokeSession)

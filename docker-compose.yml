@@ -59,6 +59,7 @@ services:
       # Required by /v1/admin/*; unset means those routes refuse.
       - ADM_ADMIN_TOKEN=${ADM_ADMIN_TOKEN:-}
       - ADM_ADMIN_TOKEN_PREVIOUS=${ADM_ADMIN_TOKEN_PREVIOUS:-}
+      - ADM_REDTEAM_TOKEN=${ADM_REDTEAM_TOKEN:-}
       # LLM backend: Ollama by default; set ADM_LLM_MODE=openai + ADM_LLM_API_KEY
       # (e.g. Groq) to use a hosted API instead of the on-box Ollama container.
       - ADM_LLM_MODE=${ADM_LLM_MODE:-ollama}

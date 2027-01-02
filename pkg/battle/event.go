@@ -36,6 +36,7 @@ const (
 	OutcomeKilled    = "killed"    // green: agent container killed
 	OutcomeRestarted = "restarted" // green: agent container restarted
 	OutcomeError     = "error"     // transport/other error
+	OutcomeThrottled = "throttled" // refused by the rate limit, not judged
 )
 
 // Event is the canonical battle event. session_id is the join key that ties an

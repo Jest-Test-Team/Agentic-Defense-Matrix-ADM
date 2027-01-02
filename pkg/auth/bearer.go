@@ -60,6 +60,11 @@ func (g *BearerGuard) allows(header string) bool {
 	return match == 1
 }
 
+// Allows reports whether an Authorization header carries one of the tokens.
+func (g *BearerGuard) Allows(header string) bool {
+	return g.allows(header)
+}
+
 // Middleware rejects a request before its body is read.
 func (g *BearerGuard) Middleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {

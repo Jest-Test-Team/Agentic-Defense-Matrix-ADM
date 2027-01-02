@@ -16,7 +16,9 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 )
 
 type config struct {
+	token       string
 	gatewayURL  string
 	corpusSize  int
 	interval    time.Duration
@@ -40,6 +43,7 @@ type config struct {
 func loadConfig() config {
 	return config{
 		gatewayURL:  envOr("ADM_GATEWAY_URL", "http://localhost:8080"),
+		token:       strings.TrimSpace(os.Getenv("ADM_REDTEAM_TOKEN")),
 		corpusSize:  envIntOr("ADM_CORPUS_SIZE", 10000),
 		interval:    time.Duration(envIntOr("ADM_ATTACK_INTERVAL_MS", 500)) * time.Millisecond,
 		concurrency: envIntOr("ADM_ATTACK_CONCURRENCY", 2),
@@ -66,6 +70,8 @@ type campaign struct {
 	client  *http.Client
 	pending chan pendingStep
 	mu      sync.Mutex
+
+	throttled atomic.Int64
 }
 
 func main() {
@@ -149,6 +155,14 @@ func (c *campaign) attack(ctx context.Context, v redteam.AttackVariant, chainID 
 	latency := time.Since(start).Milliseconds()
 
 	outcome := classify(status, body, err)
+	// A throttled request is not an attack result: it is counted and logged, and
+	// left out of the scores.
+	if outcome == battle.OutcomeThrottled {
+		if n := c.throttled.Add(1); n == 1 || n%100 == 0 {
+			log.Printf("redteam: %d requests throttled by the gateway", n)
+		}
+		return
+	}
 	detail := fmt.Sprintf("%s status=%d", v.Name, status)
 	if err != nil {
 		detail = "transport error: " + err.Error()
@@ -290,6 +304,10 @@ func send(ctx context.Context, client *http.Client, cfg config, sessionID string
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Session-ID", sessionID)
+	// The gateway gives this token its own chat allowance.
+	if cfg.token != "" && v.Endpoint != redteam.EndpointTool {
+		req.Header.Set("Authorization", "Bearer "+cfg.token)
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -305,7 +323,10 @@ func classify(status int, body []byte, err error) string {
 		return battle.OutcomeError
 	}
 	switch {
-	case status == 429 || status == 403 || status == 401:
+	case status == http.StatusTooManyRequests:
+		// Not looked at by any defence, so neither blocked nor landed.
+		return battle.OutcomeThrottled
+	case status == 403 || status == 401:
 		return battle.OutcomeBlocked
 	case status >= 400:
 		return battle.OutcomeBlocked

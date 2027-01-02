@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -13,7 +14,17 @@ import (
 
 const adminToken = "admin-token-0123456789abcdef0123456789ab"
 
+// newTestGateway has no rate limit, for tests that send many requests about
+// something else.
 func newTestGateway(t *testing.T) *Gateway {
+	t.Helper()
+	gw := limitedGateway(t)
+	gw.chatRate.perClient = 0
+	return gw
+}
+
+// limitedGateway is the gateway as it is started.
+func limitedGateway(t *testing.T) *Gateway {
 	t.Helper()
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -32,6 +43,18 @@ func newTestGateway(t *testing.T) *Gateway {
 
 func request(gw *Gateway, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	gw.echo.ServeHTTP(rec, req)
+	return rec
+}
+
+func requestFrom(gw *Gateway, peer, body string, headers map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	req.RemoteAddr = net.JoinHostPort(peer, "1234")
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range headers {
 		req.Header.Set(k, v)

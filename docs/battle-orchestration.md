@@ -71,6 +71,7 @@ token of at least 32 characters answers 503 and says which variable is missing.
 |----------|---------|
 | `ADM_INGEST_TOKEN` | analysis, redteam, greenteam. `battle-up.sh` generates one into `battle.env` if unset |
 | `ADM_ADMIN_TOKEN` | gateway, greenteam, operators. `battle-up.sh` generates one into `battle.env` if unset |
+| `ADM_REDTEAM_TOKEN` | gateway, redteam. The red team's own chat limit (180 a minute; others get 20 a minute per address). `battle-up.sh` generates one into `battle.env` if unset |
 | `ADM_EXECUTOR_TOKEN` | executor and whoever calls it. Set it yourself: `openssl rand -hex 32` |
 
 To rotate, set the new value as the token and the old one as `..._PREVIOUS`, run
