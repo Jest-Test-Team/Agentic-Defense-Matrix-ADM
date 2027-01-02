@@ -166,4 +166,12 @@ mod tests {
         let health = reqwest::get(format!("{base}/health")).await.unwrap();
         assert_eq!(health.status().as_u16(), 200);
     }
+
+    #[tokio::test]
+    async fn ready_does_not_return_the_database_error() {
+        let base = serve("", "").await;
+        let response = reqwest::get(format!("{base}/ready")).await.unwrap();
+        assert_eq!(response.status().as_u16(), 503);
+        assert_eq!(response.text().await.unwrap(), r#"{"ready":false}"#);
+    }
 }

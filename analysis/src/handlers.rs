@@ -215,10 +215,14 @@ pub async fn llm() -> impl IntoResponse {
 pub async fn ready(State(st): State<Arc<AppState>>) -> impl IntoResponse {
     match sqlx::query("SELECT 1").execute(&st.pool).await {
         Ok(_) => (StatusCode::OK, Json(json!({ "ready": true }))),
-        Err(e) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "ready": false, "error": e.to_string() })),
-        ),
+        Err(e) => {
+            // The database error names hosts and roles: keep it in the log.
+            tracing::warn!("ready check failed: {e}");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "ready": false })),
+            )
+        }
     }
 }
 
