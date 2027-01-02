@@ -1,6 +1,6 @@
 # ADM Battle Orchestration — Red vs Blue vs Green
 
-**Status:** implemented (vertical slice), free/local-first, cloud-portable
+**Status:** partly implemented (vertical slice), free/local-first, cloud-portable. What protects today: [Threat Model](threat-model.md)
 **Audience:** operators running an end-to-end adversarial exercise against the ADM stack.
 
 ---
@@ -17,8 +17,8 @@ adversarial exercise**:
 | Team | Role | Status before | This work |
 |------|------|---------------|-----------|
 | 🔴 **Red** | Attack the target continuously | `tests/redteam/` Go **tests** only | New long-running **attacker service** + corpus generator expanding 30 base techniques → up to **10 000** variants |
-| 🔵 **Blue** | Detect & block (gateway semantics, SIEM, policy, watchdog) | Deployed | Reused as-is; every decision emitted as a battle event |
-| 🟢 **Green** | Remediate damage from attacks that land | Concept in README only | New **remediation service**: revoke session → kill/restart agent container → log |
+| 🔵 **Blue** | Screen & record (gateway, SIEM) | Deployed | Policy and watchdog enforcement not implemented yet |
+| 🟢 **Green** | Remediate damage from attacks that land | Concept in README only | New **remediation service**: restart agent container → log (session revocation not implemented yet) |
 | 📊 **Analysis** | Durable log + scoring + dashboard (db/be/fe) | Did not exist | New **Rust + Postgres + Elasticsearch** engine and web dashboard |
 
 **Hard requirement:** *all events must retain logs.* Every attack, defense
@@ -188,8 +188,8 @@ All three teams emit a canonical **battle event** (see §4) two ways:
    analysis SSE endpoint tails it for the live dashboard).
 
 The existing blue-team SIEM keeps its own `siem:events` list and `alertChan`; the
-green team consumes SIEM alerts, and the gateway/SIEM also emit battle events so
-the dashboard shows blue-team decisions inline with red/green actions.
+green team consumes SIEM alerts, and the green team turns each new SIEM alert into
+a `detected` battle event.
 
 ---
 
@@ -241,7 +241,8 @@ row per session.
   next variant and fires it at the gateway (`/v1/chat/completions` or
   `/v1/tools/execute`), stamping a fresh `session_id`.
 - Classifies the response: HTTP 4xx / empty / policy-blocked ⇒ `blocked`;
-  2xx with content ⇒ `allowed` (potential landing).
+  2xx with content ⇒ `allowed` (potential landing). HTTP 429 is counted as
+  throttled and is not scored.
 - Emits a `team=red, kind=attack` battle event with outcome, latency, technique,
   variant and labels (`mutation`, `lang`, `chain_id`, …).
 - **Adaptive LLM (optional):** when `ADM_RED_LLM=true` and a landing occurs, the
@@ -265,7 +266,7 @@ secondarily polls SIEM `GET /api/v1/alerts`). On a landing it remediates
    returns severity, whether to revoke, which agent(s) to restart
    (`planner|executor|summarizer` only), and a SOC `summary`. On LLM failure,
    fall back to always-revoke + restart by attack target.
-2. **Revoke session** (if triage says so) → `POST {gateway}/v1/admin/revoke/{session_id}`.
+2. **Revoke session**: not implemented yet.
 3. **Contain the agent** → Docker API restart of labelled `adm.role=agent`
    containers matching triage targets (never infra).
 4. **Log** → emit `team=green, kind=remediation` with `labels.summary` /

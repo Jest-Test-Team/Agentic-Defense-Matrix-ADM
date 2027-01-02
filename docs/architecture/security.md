@@ -1,5 +1,8 @@
 # Security Architecture
 
+> **Design document.** It describes the intended system, and parts of it are not implemented yet.
+> For what works today see the [Threat Model](../threat-model.md).
+
 ## Zero Trust Model
 
 ```mermaid

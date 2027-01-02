@@ -134,13 +134,13 @@ export const translations: Record<Lang, Dict> = {
 
     aboutTitle: "What is this?",
     aboutBody: [
-      "Agentic Defense Matrix (ADM) is a defense-in-depth system for AI agents that can plan tasks and call tools. Instead of relying only on prompt filtering, it watches what agents actually do — at the API gateway, the policy engine, and the operating-system level — and contains the blast radius when something goes wrong.",
+      "Agentic Defense Matrix (ADM) is a project on defense in depth for AI agents that can plan tasks and call tools. Today it screens and rate-limits requests at the API gateway, alerts on repeated refusals, and confines tool runs to a restricted container. Policy enforcement and operating-system monitoring are designed but not implemented yet.",
       "This console shows a live security exercise running on the deployed system:",
     ],
     aboutRed: "Red team continuously attacks the system with thousands of adversarial prompts and tool-call attempts — prompt injection, reverse shells, data exfiltration, container escape, and more. On a landing it can ask the hosted LLM for an adaptive next step and persist a successful attack chain.",
-    aboutBlue: "Blue team (the gateway, SIEM, and policy engine) detects the attacks and blocks them at the boundary.",
-    aboutGreen: "Green team automatically remediates any attack that slips through — LLM triage decides revoke / which agent to restart, and writes a SOC summary to the dashboard.",
-    aboutHowto: "Every event is logged to a database and scored, so you can see in real time how well the defenses hold. The scoreboard below updates every few seconds; the feed on the left streams each attack and defense as it happens.",
+    aboutBlue: "Blue team: the gateway refuses prompts that match known injection phrases and limits request rates; the SIEM raises alerts on repeated refusals. Policy enforcement and operating-system monitoring are not implemented yet.",
+    aboutGreen: "Green team responds to attacks that get through: LLM triage decides which agent to restart and writes a SOC summary to the dashboard. Session revocation is not implemented yet.",
+    aboutHowto: "Every scored event is logged to a database, so you can see in real time which attacks were refused and which got through. The scoreboard below updates every few seconds; the feed on the left streams each attack and defense as it happens.",
 
     systemStatus: "System status",
     svcUp: "up",
@@ -261,13 +261,13 @@ export const translations: Record<Lang, Dict> = {
 
     aboutTitle: "這是什麼？",
     aboutBody: [
-      "Agentic Defense Matrix（ADM，代理式防禦矩陣）是一套為「會自己規劃任務、會呼叫工具的 AI 代理」所設計的縱深防禦系統。它不只靠過濾提示詞，而是實際觀察代理的行為——在 API 閘道、政策引擎，以及作業系統層——並在出問題時，把影響範圍控制到最小。",
+      "Agentic Defense Matrix（ADM，代理式防禦矩陣）是一個研究「會自己規劃任務、會呼叫工具的 AI 代理」縱深防禦的專案。目前可在 API 閘道篩檢並限制請求、對重複的拒絕發出告警，並把工具執行限制在受限的容器中。政策管控與作業系統監控已有設計，但尚未實作。",
       "這個看板呈現一場正在運行的即時攻防演練：",
     ],
     aboutRed: "紅隊 持續用上千種對抗性提示與工具呼叫攻擊系統——提示注入、反向 shell、資料外洩、容器逃逸等等。攻擊落地後可用託管 LLM 做 adaptive 下一步，並把成功攻擊鏈寫入資料庫。",
-    aboutBlue: "藍隊（閘道、SIEM、政策引擎）負責偵測攻擊，並在邊界就把它們攔下來。",
-    aboutGreen: "綠隊 會自動修復任何漏網的攻擊——LLM triage 決定是否撤銷連線、重啟哪個代理，並產生給 SOC 的修復摘要。",
-    aboutHowto: "每一筆事件都會寫入資料庫並計分，讓你即時看到防禦守得有多穩。下方的計分板每幾秒更新一次；左側的即時動態會把每一次攻擊與防禦即時串流出來。",
+    aboutBlue: "藍隊：閘道拒絕符合已知注入語句的提示並限制請求速率；SIEM 對重複的拒絕發出告警。政策管控與作業系統監控尚未實作。",
+    aboutGreen: "綠隊處理漏網的攻擊：LLM triage 決定重啟哪個代理，並產生給 SOC 的修復摘要。撤銷連線尚未實作。",
+    aboutHowto: "每一筆計分事件都會寫入資料庫，讓你即時看到哪些攻擊被拒絕、哪些通過。下方的計分板每幾秒更新一次；左側的即時動態會把每一次攻擊與防禦即時串流出來。",
 
     systemStatus: "系統狀態",
     svcUp: "運行中",

@@ -1,5 +1,8 @@
 # Live Deployment — Infrastructure & Services
 
+> **Design document.** It describes the intended system, and parts of it are not implemented yet.
+> For what works today see the [Threat Model](../threat-model.md).
+
 This document describes the **production deployment** of the Agentic Defense
 Matrix (ADM) red/blue/green exercise as it actually runs — every piece of
 infrastructure, every service, and how a request flows end to end. It complements

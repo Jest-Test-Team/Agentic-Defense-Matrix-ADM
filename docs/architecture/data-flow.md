@@ -1,5 +1,8 @@
 # Data Flow Architecture
 
+> **Design document.** It describes the intended system, and parts of it are not implemented yet.
+> For what works today see the [Threat Model](../threat-model.md).
+
 > Related: [battle-orchestration.md](../battle-orchestration.md),
 > [live-deployment.md](live-deployment.md), [ADR-006](../adr/006-hosted-llm-failover.md),
 > [ADR-008](../adr/008-llm-red-green-teams.md).

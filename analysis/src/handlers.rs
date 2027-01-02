@@ -56,20 +56,20 @@ struct Svc {
 fn catalog() -> Vec<Svc> {
     use Probe::*;
     vec![
-        Svc { name: "API Gateway", tech: "Go (Echo)", category: "Edge", detail: "Request interception, semantic analysis, routing", probe: Http("http://gateway:8080/v1/health"), optional: false, hint: None },
+        Svc { name: "API Gateway", tech: "Go (Echo)", category: "Edge", detail: "Prompt screening, rate limits, chat sessions", probe: Http("http://gateway:8080/v1/health"), optional: false, hint: None },
         Svc { name: "Analysis Engine", tech: "Rust (axum)", category: "Edge", detail: "Battle event ingest, scoring, dashboard API", probe: SelfUp, optional: false, hint: None },
-        Svc { name: "SIEM Engine", tech: "Go", category: "Detection", detail: "Correlation engine + Redis streams", probe: Http("http://siem:9091/health"), optional: false, hint: None },
-        Svc { name: "Policy Engine", tech: "OPA", category: "Detection", detail: "Rego authorization decisions", probe: Http("http://policy:8181/health"), optional: false, hint: None },
-        Svc { name: "Planner Agent", tech: "Go + gRPC", category: "Agents", detail: "Task decomposition", probe: Http("http://planner:9081/health"), optional: false, hint: None },
-        Svc { name: "Executor Agent", tech: "Go + gRPC", category: "Agents", detail: "Tool execution (Docker API)", probe: Http("http://executor:9082/health"), optional: false, hint: None },
-        Svc { name: "Summarizer Agent", tech: "Go + gRPC", category: "Agents", detail: "Response summarization", probe: Http("http://summarizer:9083/health"), optional: false, hint: None },
+        Svc { name: "SIEM Engine", tech: "Go", category: "Detection", detail: "Event counting and alerts", probe: Http("http://siem:9091/health"), optional: false, hint: None },
+        Svc { name: "Policy Engine", tech: "OPA", category: "Detection", detail: "Not implemented yet: no service asks it", probe: Http("http://policy:8181/health"), optional: false, hint: None },
+        Svc { name: "Planner Agent", tech: "Go", category: "Agents", detail: "Task decomposition", probe: Http("http://planner:9081/health"), optional: false, hint: None },
+        Svc { name: "Executor Agent", tech: "Go", category: "Agents", detail: "Tool execution (Docker API)", probe: Http("http://executor:9082/health"), optional: false, hint: None },
+        Svc { name: "Summarizer Agent", tech: "Go", category: "Agents", detail: "Response summarization", probe: Http("http://summarizer:9083/health"), optional: false, hint: None },
         Svc { name: "LLM Backend", tech: "Groq → X.AI", category: "Agents", detail: "Inference for gateway/agents + red adaptive mutate + green triage", probe: Llm, optional: false, hint: None },
-        Svc { name: "Sandboxing", tech: "Docker API", category: "Runtime", detail: "Ephemeral per-agent containers (via executor)", probe: Http("http://executor:9082/health"), optional: false, hint: None },
-        Svc { name: "Storage", tech: "Redis 7", category: "Runtime", detail: "SIEM hot path + session store", probe: Tcp("redis:6379"), optional: false, hint: None },
+        Svc { name: "Sandboxing", tech: "Docker API", category: "Runtime", detail: "Restricted container per tool run (executor)", probe: Http("http://executor:9082/health"), optional: false, hint: None },
+        Svc { name: "Storage", tech: "Redis 7", category: "Runtime", detail: "SIEM events + battle stream", probe: Tcp("redis:6379"), optional: false, hint: None },
         Svc { name: "Durable Log", tech: "Neon Postgres", category: "Data", detail: "Retained battle-event log", probe: Db, optional: false, hint: None },
         Svc { name: "Search / Aggregation", tech: "Elasticsearch", category: "Data", detail: "Full-text + aggregation index", probe: Elastic, optional: true, hint: Some("Optional. Set ELASTIC_URL (e.g. a free Bonsai cluster) to enable full-text search + aggregation; the durable log in Postgres works without it.") },
-        Svc { name: "Observability", tech: "OpenTelemetry", category: "Ops", detail: "Traces, metrics, logs", probe: Http("http://otel-collector:13133/"), optional: true, hint: Some("Off by default — the collector doesn't fit the 1 GB micro. Enable with ADM_ENABLE_OTEL=true and re-run battle-up.sh (recommended on an A1 / 12 GB box). Every service already exports OTLP to it.") },
-        Svc { name: "Endpoint Watchdog", tech: "Rust", category: "Ops", detail: "Host agent: macOS EndpointSecurity / Windows WFP syscall interception", probe: TcpEnv("ADM_WATCHDOG_ADDR", "watchdog:9084"), optional: true, hint: Some("Host-only. It runs ON the protected macOS/Windows endpoint (host network + syscall hooks), not as a cloud service — so it reads 'disabled' on the Linux box. Run adm-watchdog on your endpoint, or enable a demo container on A1 with ADM_ENABLE_WATCHDOG=true.") },
+        Svc { name: "Observability", tech: "OpenTelemetry", category: "Ops", detail: "Traces, metrics, logs", probe: Http("http://otel-collector:13133/"), optional: true, hint: Some("Off by default — the collector doesn't fit the 1 GB micro. Enable with ADM_ENABLE_OTEL=true and re-run battle-up.sh (recommended on an A1 / 12 GB box). Export from the services is not implemented yet.") },
+        Svc { name: "Endpoint Watchdog", tech: "Rust", category: "Ops", detail: "Host agent; syscall interception not implemented yet", probe: TcpEnv("ADM_WATCHDOG_ADDR", "watchdog:9084"), optional: true, hint: Some("Host-only. Meant to run on the protected endpoint, not as a cloud service — so it reads 'disabled' on the Linux box. Run adm-watchdog on your endpoint, or enable a demo container on A1 with ADM_ENABLE_WATCHDOG=true.") },
     ]
 }
 

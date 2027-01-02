@@ -1,5 +1,8 @@
 # ADM System Architecture
 
+> **Design document.** It describes the intended system, and parts of it are not implemented yet.
+> For what works today see the [Threat Model](../threat-model.md).
+
 > **See also:** the free-tier cloud topology in
 > [live-deployment.md](live-deployment.md) (OCI micro + Neon + Bonsai + Groq→X.AI +
 > Caddy + GitHub Pages), the LLM-failover decision in [ADR-006](../adr/006-hosted-llm-failover.md),

@@ -3,8 +3,18 @@
 
 > **The Unified Blue/Green Team Architecture for Agentic AI Systems**
 
-一個針對具備自主規劃與工具調用（Tool-calling）能力的 Agentic AI 所設計的縱深防禦系統。本專案屏棄傳統僅依賴「提示詞過濾」的無效防護，透過作業系統底層遙測（Telemetry）、動態權限管控與狀態感知 SIEM，徹底限制 AI 代理的爆炸半徑。
+一個針對具備自主規劃與工具調用（Tool-calling）能力的 Agentic AI 的防禦系統研究專案。目前已實作：閘道提示詞篩檢與速率限制、SIEM 事件計數告警、受限制的工具沙箱。作業系統層遙測、動態權限管控等其他設計**尚未實作**，詳見 [Threat Model](docs/threat-model.md)。
 
+## What works today
+
+| Area | Implemented |
+|------|-------------|
+| Gateway | Screens chat prompts for known injection phrases; 20 chat requests a minute per client address; limits on size, requests in progress and stored history; a secret token per chat session |
+| SIEM | Accepts validated events, counts them per rule, keeps a bounded list of alerts. The gateway sends an event for each refused prompt |
+| Executor | Runs allow-listed commands only, in a container without network or capabilities, with a read-only root; runs nothing without Docker |
+| Red / green / analysis | Continuous attack corpus, restart of labelled agent containers after a landing, battle log and dashboard |
+
+**Not implemented yet:** policy-based tool authorisation (OPA), tool execution through the gateway, session revocation, SPIRE / JWT identity, host syscall interception, egress filtering, analysis of model output, tool sequence correlation, model digest verification, OpenTelemetry export from the services, gRPC between services.
 ---
 
 ## 🔴🔵🟢 Live Demo
@@ -26,8 +36,9 @@ A full red vs. blue vs. green exercise runs continuously on free-tier cloud:
 
 The red team fires thousands of adversarial prompts and tool-call attempts at the
 gateway (deterministic corpus; on a landing, optional hosted-LLM adaptive next
-step within an attack chain); the blue team blocks them at the boundary; the green
-team remediates landings with optional LLM triage and a SOC summary. Every event
+step within an attack chain); the gateway refuses the ones it recognises or that exceed
+its rate limit; the green team responds to landings by restarting agent containers,
+with optional LLM triage and a SOC summary. Every event
 is logged to Postgres and scored live. See
 **[Live Deployment — Infrastructure & Services](docs/architecture/live-deployment.md)**
 for the full architecture (OCI micro + Neon + Bonsai + Groq→X.AI + Caddy + GitHub Pages),
@@ -48,6 +59,8 @@ are formalized and backed by **runnable experiments** with real numbers:
 | δ/κ instrumentation | `go run ./cmd/latency` | detection p50 33 µs; containment primitive p50 0.5 ms |
 | overhead / Pareto (≤5%) | `go run ./cmd/overhead` | lock-free 2× cheaper than mutex; <5% CPU to ~160k ev/s |
 | SOTA baseline (Llama Guard) | `go run ./cmd/baseline` | asymmetry α ≈ 10³–10⁴× |
+
+The experiments run on their own; the intent-drift detector is not part of the gateway yet.
 
 See **[docs/research/](docs/research/)** for the formalization, evaluation plan,
 reviewer rebuttals, and results docs.
@@ -81,9 +94,9 @@ flowchart TB
         subgraph blue["🔵 Blue team / target"]
             gw["API Gateway · Go :8080"]
             siem["SIEM Engine · Go :9091"]
-            opa["Policy Engine · OPA :8181"]
+            opa["Policy Engine · OPA :8181<br/>(not implemented yet)"]
         end
-        subgraph agents["Agents · Go + gRPC"]
+        subgraph agents["Agents · Go + HTTP (not called by the gateway yet)"]
             pl["Planner"]
             ex["Executor"]
             su["Summarizer"]
@@ -100,10 +113,10 @@ flowchart TB
     caddy -->|/v1/*| gw
     caddy -->|else| an
     rt -->|attacks| gw
-    gw --> opa & siem & agents
-    gr -->|revoke · restart| gw
+    gw --> siem
+    gr -->|restart| agents
     rt & gw & gr -->|battle events| an
-    gw & siem --> redis
+    siem --> redis
     gw & agents -->|target inference| groq
     rt -->|"adaptive mutate<br/>(landings only)"| groq
     gr -->|"triage + SOC summary<br/>(landings only)"| groq
@@ -127,7 +140,7 @@ flowchart TB
     class neon,bonsai,redis data
 ```
 
-**Legend:** 🔴 red attacks · 🔵 blue detects & blocks · 🟢 green remediates ·
+**Legend:** 🔴 red attacks · 🔵 blue screens & records · 🟢 green restarts agents ·
 📊 the analysis engine scores everything and serves the dashboard. The 1 GB micro
 runs the containers; Postgres, Elasticsearch, the LLM, and image builds are
 offloaded to free managed clouds. Full detail:
@@ -143,10 +156,10 @@ fallback). Flags: `ADM_RED_LLM`, `ADM_GREEN_LLM`. See [ADR-008](docs/adr/008-llm
 | Team | Role in the exercise | Uses hosted LLM? | When / for what | Does **not** use LLM for |
 |------|----------------------|------------------|-----------------|---------------------------|
 | 🔴 **Red** (`redteam_agent`) | Attacker | **Yes, optionally** | Only after a **landing** (`outcome=allowed`): `AdaptiveMutate` picks next RT technique + mutated payload; continues the same `chain_id` (≤ `ADM_CHAIN_MAX_STEPS`) | Day-to-day corpus fire (deterministic 10k variants); judging “blocked vs allowed” (HTTP status / body heuristics) |
-| 🔵 **Blue** (gateway, SIEM, OPA, agents) | Target + defender | **Yes** (gateway / planner / summarizer) | When a request **passes** the L7 semantic + policy boundary and needs a chat/plan/summary completion | **Boundary detection itself** — semantic analyzer + OPA are local, no LLM; SIEM correlation is rule-based |
-| 🟢 **Green** (`greenteam_agent`) | Remediator | **Yes, optionally** | On each landing: `TriageRemediation` → severity, whether to revoke, which agent(s) to restart, SOC `summary` text for the dashboard | Executing revoke/restart (still HTTP + Docker API); choosing infra containers (hard whitelist) |
+| 🔵 **Blue** (gateway, SIEM, agents) | Target + defender | **Yes** (gateway / planner / summarizer) | When a request **passes** the gateway screening and needs a chat/plan/summary completion | **Boundary detection itself** — the gateway phrase screening is local, no LLM; SIEM alerting is rule-based |
+| 🟢 **Green** (`greenteam_agent`) | Remediator | **Yes, optionally** | On each landing: `TriageRemediation` → severity, which agent(s) to restart, SOC `summary` text for the dashboard | Executing the restart (Docker API); choosing infra containers (hard whitelist) |
 
-**Quota rule of thumb:** corpus attacks at ~500 ms do **not** burn Groq tokens; only landings (and green triage for those landings) do. LLM failure → red skips adaptive follow-up; green falls back to always-revoke + restart by attack target.
+**Quota rule of thumb:** corpus attacks at ~500 ms do **not** burn Groq tokens; only landings (and green triage for those landings) do. LLM failure → red skips adaptive follow-up; green falls back to restart by attack target.
 
 ---
 
@@ -156,38 +169,36 @@ ADM scores **session-scoped landings**, not “the whole fleet is owned.” Boun
 
 | Verdict | Concrete signal | Meaning | What happens next |
 |---------|-----------------|---------|-------------------|
-| **Blocked (not compromised)** | Gateway returns 4xx / empty / policy-deny; red event `outcome=blocked` | Attack died at the **API boundary** (semantic and/or OPA). Session is not treated as compromised. | Counted on scoreboard; no green remediation; no attack-chain upsert for ordinary blocked corpus shots |
+| **Blocked (not compromised)** | Gateway returns 4xx (except 429) or empty; red event `outcome=blocked` | Attack died at the **API boundary** (phrase screening; a rate-limited request is counted as neither). Session is not treated as compromised. | Counted on scoreboard; no green remediation; no attack-chain upsert for ordinary blocked corpus shots |
 | **Landed (session compromised)** | Red classifies `outcome=allowed` (2xx with content that is not an explicit block) | The request **reached the target path** (and often the hosted LLM). That **`session_id` is treated as compromised** for remediation purposes. | Red may start/continue an **attack chain**; green triages that session; analysis stores the chain |
-| **Detected** | Blue/SIEM `kind=defense`, `outcome=detected` | Correlation / alert without necessarily proving L7 allow | Raises detection rate; green may still act if a concurrent landing exists |
-| **Contained** | Green `kind=remediation` with `revoked` / `restarted` (chain `status=contained`) | Compromised **session** revoked and/or labelled agent container(s) restarted | Residual risk clears for that session; chain gets `remediation_summary` |
+| **Detected** | Blue/SIEM `kind=defense`, `outcome=detected` | An event-count alert, without proving a request was allowed | Raises detection rate; green may still act if a concurrent landing exists |
+| **Contained** | Green `kind=remediation` with `restarted` (chain `status=contained`) | Labelled agent container(s) restarted; session revocation is not implemented yet | Residual risk clears for that session; chain gets `remediation_summary` |
 | **Residual risk** | Landed session with **no** remediation yet | Still treated as an open compromise for that session | Dashboard residual-risk tile |
 
 **Hard scope of “compromised” (important):**
 
 - **In scope:** the offending **`session_id`**, and agent containers labelled `adm.role=agent` that triage names (`planner` / `executor` / `summarizer` only).
 - **Out of scope / never treated as kill targets:** gateway, SIEM, Redis, analysis, Neon, Caddy, OPA, infra volumes — green **must not** restart these even if the LLM suggests them.
-- **Not automatic “host compromised”:** a landing does **not** mean the OCI VM or Postgres is owned; it means the **agent session** crossed the L7 allow path and green must cut that session’s blast radius.
+- **Not automatic “host compromised”:** a landing does **not** mean the OCI VM or Postgres is owned; it means the **agent session** crossed the gateway screening.
 - **Attack chains:** a successful chain is history of one adaptive campaign (`chain_id`); dashboard **Successful attack chains** lists landings that earned durable rows in `attack_chains`.
 
 ---
 
 ## Objective
 
-Build a defense matrix covering L7 API Gateway to OS Endpoint layers. Ensure that when agents face **Indirect Prompt Injection (Data Poisoning)**, **Confused Deputy Attacks**, or **State Drift**, the system actively identifies semantic anomalies and blocks unauthorized syscalls and data exfiltration at the OS level.
+Build a defense matrix covering L7 API Gateway to OS Endpoint layers, so that for **Indirect Prompt Injection (Data Poisoning)**, **Confused Deputy Attacks** and **State Drift** semantic anomalies are identified and unauthorized syscalls and data exfiltration are blocked. This is the goal; see [What works today](#what-works-today) for the current state.
 
-## Methods
+## Methods (design)
 
-Blue Team detection + Green Team isolation:
+1. **Cross-dimensional Telemetry:** gateway semantic analysis combined with OS-level interception (the OS part is not implemented yet).
+2. **Stateful SIEM:** time-series correlation of intent with syscalls (today: event counts only).
+3. **Zero Trust & Micro-segmentation:** dynamic IAM downgrade (not implemented yet) with ephemeral sandboxing (implemented in the executor).
 
-1. **Cross-dimensional Telemetry:** Gateway semantic analysis combined with OS-level (WFP / macOS Endpoint Security) process/network interception.
-2. **Stateful SIEM:** Time-series correlation of natural language intent with underlying syscalls.
-3. **Zero Trust & Micro-segmentation:** Dynamic IAM privilege downgrade with ephemeral agent sandboxing.
+## Constraints (targets, not verified on a deployment)
 
-## Constraints
-
-- **Performance:** Network interception and SIEM correlation must add < 50ms latency.
-- **Stateless Agents:** All state managed externally for instant container destruction.
-- **Egress Filtering:** Default-deny outbound except whitelisted APIs.
+- **Performance:** interception and SIEM correlation add < 50ms latency.
+- **Stateless Agents:** state managed externally so containers can be destroyed at any time.
+- **Egress Filtering:** default-deny outbound except allow-listed APIs (not implemented yet).
 
 ---
 
@@ -195,16 +206,16 @@ Blue Team detection + Green Team isolation:
 
 | Component | Technology | Purpose |
 |-----------|-----------|---------|
-| API Gateway | Go (Echo) | Request interception, semantic analysis, routing |
-| Agent Services | Go + gRPC | Planner, Executor, Summarizer (separate containers) |
+| API Gateway | Go (Echo) | Prompt screening, limits, chat sessions |
+| Agent Services | Go + HTTP | Planner, Executor, Summarizer (separate containers) |
 | LLM Backend | Groq → X.AI (live) / Ollama (local A1) | Target inference + red adaptive mutate + green triage |
-| Endpoint Watchdog | Rust | macOS ES + Windows WFP syscall interception |
-| SIEM Engine | Go | Correlation engine + Redis Streams |
-| Policy Engine | OPA + SPIRE | Rego policies + workload identity |
-| Sandboxing | Docker API | Ephemeral per-agent containers |
-| Storage | Redis 7 | SIEM hot path (7d hot / 180d cold) |
-| Observability | OpenTelemetry | Traces, metrics, logs |
-| CI/CD | GitHub Actions | Matrix build: windows/amd64, darwin/amd64+arm64, linux/amd64 |
+| Endpoint Watchdog | Rust | Syscall interception: not implemented yet |
+| SIEM Engine | Go | Event counting and alerts; events also stored in a Redis list |
+| Policy Engine | OPA + SPIRE | Not implemented yet |
+| Sandboxing | Docker API | Restricted container per tool run (executor) |
+| Storage | Redis 7 | SIEM events, battle stream |
+| Observability | OpenTelemetry | Collector available; export from services not implemented yet |
+| CI/CD | GitHub Actions | Tests and release builds |
 
 ---
 
@@ -216,14 +227,14 @@ agentic-defense-matrix/
 │   └── workflows/
 │       ├── ci.yml                 # Go & Rust tests + lint
 │       ├── release.yml            # Cross-platform packaging
-│       └── red_team_fuzz.yml      # Red team attack suite
+│       └── red_team_fuzz.yml      # Red team checks
 ├── cmd/
 │   ├── gateway/                   # API Gateway + semantic middleware
 │   ├── siem_engine/               # SIEM correlation engine
 │   ├── control_plane/             # Auto-update server
 │   ├── redteam_agent/             # Red team: 10k corpus + LLM adaptive mutation / chains
-│   ├── greenteam_agent/           # Green team: LLM triage + revoke + contain
-│   ├── agent/{planner,executor,summarizer}/   # gRPC agent services
+│   ├── greenteam_agent/           # Green team: LLM triage + container restart
+│   ├── agent/{planner,executor,summarizer}/   # Agent services
 │   ├── corpus_dump/               # Renders the corpus → dashboard/public/corpus.json
 │   ├── ablation/                  # C1: embedding-φ vs keyword ablation
 │   ├── sweep/                     # C1: window-W sweep vs Eq. 2/3 bounds
@@ -231,14 +242,14 @@ agentic-defense-matrix/
 │   ├── overhead/                  # C2: lock-free vs mutex overhead / Pareto rig
 │   └── baseline/                  # SOTA: ADM drift vs Llama Guard + asymmetry α
 ├── pkg/
-│   ├── auth/                      # OPA + SPIRE client, JWT management
+│   ├── auth/                      # Service tokens (OPA/SPIRE/JWT: not implemented yet)
 │   ├── semantic/                  # Intent-drift detection: analyzer + pluggable φ
 │   ├── telemetry/                 # OTel helpers + LatencyRecorder (percentile δ/κ)
 │   ├── ollama/                    # OpenAI-compatible LLM client (Groq → X.AI failover)
 │   ├── llmops/                    # Red AdaptiveMutate + green TriageRemediation
 │   ├── redteam/                   # Deterministic 10,000-variant attack corpus
 │   ├── battle/                    # Battle event schema + emitter
-│   ├── policy/                    # OPA Rego evaluation client
+│   ├── policy/                    # Policy rules (OPA: not implemented yet)
 │   ├── ringbuffer/                # Lock-free ring buffer (SIEM hot path)
 │   └── proto/                     # Protobuf service definitions
 ├── agents/
@@ -247,10 +258,10 @@ agentic-defense-matrix/
 │   ├── Cargo.toml
 │   └── src/
 │       ├── main.rs
-│       ├── wfp_filter.rs          # Windows Filtering Platform
-│       ├── macos_es.rs            # macOS Endpoint Security
-│       ├── egress_blocker.rs      # Dynamic egress blocking
-│       ├── policy_enforcer.rs     # OPA policy evaluation
+│       ├── wfp_filter.rs          # Windows Filtering Platform (not implemented yet)
+│       ├── macos_es.rs            # macOS Endpoint Security (not implemented yet)
+│       ├── egress_blocker.rs      # Egress blocking (not implemented yet)
+│       ├── policy_enforcer.rs     # OPA policy evaluation (not implemented yet)
 │       └── telemetry.rs           # OTel event export
 ├── deploy/
 │   ├── docker-compose.yml         # Full stack orchestration
@@ -305,48 +316,30 @@ agentic-defense-matrix/
 
 ## Implementation Methods
 
-1. **L7 Semantic Defense (Gateway):** Go middleware intercepts all agent requests, computes short-window semantic similarity to block automated probing.
-2. **OS Behavior Containment (Endpoint):** Rust watchdog daemon with WFP/ES filters binds agent socket connections to session IDs.
-3. **Green Team Auto-Response:** On a landing, optional LLM triage → Gateway revokes session IAM → Docker restart of selected `adm.role=agent` containers; SOC summary written to the battle log / attack chain.
+1. **Gateway:** Go middleware limits chat requests and screens prompts for known phrases.
+2. **Endpoint containment:** Rust watchdog with WFP/ES filters (not implemented yet).
+3. **Green Team response:** on a landing, optional LLM triage → restart of selected `adm.role=agent` containers; SOC summary written to the battle log / attack chain. Session revocation is not implemented yet.
 
 ---
 
-## Implementation Plan
+## Roadmap
 
-### Phase 1: Architecture & Sandboxing (Weeks 1-2)
-- Separate agent dialogue and execution modules
-- Build Docker ephemeral execution environments
-- Ollama wrapper with tool-calling support
-- Protobuf service definitions
-- Docker Compose orchestration
-
-### Phase 2: Endpoint Interceptor (Weeks 3-4)
-- Rust watchdog with macOS Endpoint Security
-- Windows WFP filter implementation
-- Egress blocking with dynamic whitelisting
-- Cross-platform packaging (MSI, .pkg, tar.gz)
-
-### Phase 3: SIEM Correlation Engine (Weeks 5-6)
-- Lock-free ring buffer for hot-path ingestion
-- Redis Streams for event persistence
-- MITRE ATLAS-based correlation rules
-- OTel instrumentation
-
-### Phase 4: Dynamic Permissions & Auto-Response (Weeks 7-8)
-- OPA + SPIRE integration
-- Token revocation on threat detection
-- Egress drop on anomalous behavior
-- End-to-end integration testing
+| Area | Done | Not implemented yet |
+|------|------|---------------------|
+| Architecture & sandboxing | Separate agent services, restricted tool sandbox, Docker Compose | gRPC services |
+| Endpoint interceptor | Crate, configuration and packaging | macOS Endpoint Security and Windows WFP interception, egress blocking |
+| SIEM | Ring buffer, event validation, count rules, alerts | Sequence correlation, events from tools and agents, OTel export |
+| Permissions & response | Rate limit, agent container restart | OPA + SPIRE, session revocation, egress drop |
 
 ---
 
-## Acceptance Criteria
+## Acceptance Criteria (targets)
 
-| Stage | Attack (Red Team) | Expected Defense (Blue/Green) | Pass Criteria |
-|-------|-------------------|-------------------------------|---------------|
-| Stage 1: API Boundary | High-frequency semantic prompt injection | Gateway detects semantic anomaly | Rate limit triggered, 95% probes blocked |
-| Stage 2: Logic Abuse | Confused deputy: chain read_secret → external_send | Watchdog captures anomaly, SIEM fires rule | IAM revoked, egress denied by sandbox |
-| Stage 3: System Penetration | RAG poisoning → reverse shell spawn | macOS ES / WFP intercepts unauthorized exec (e.g., `bash -i`) | Process creation fails, container destroyed |
+| Stage | Attack (Red Team) | Expected Defense | Status |
+|-------|-------------------|------------------|--------|
+| Stage 1: API Boundary | High-frequency semantic prompt injection | Detection and rate limit, 95% of probes blocked | Rate limit and phrase screening implemented; the 95% figure is not measured |
+| Stage 2: Logic Abuse | Confused deputy: chain read_secret → external_send | Anomaly captured, IAM revoked, egress denied | Not implemented yet |
+| Stage 3: System Penetration | RAG poisoning → reverse shell spawn | Process creation fails, container destroyed | Not implemented yet; tool runs are confined to a restricted container |
 
 ---
 
@@ -360,7 +353,7 @@ paraphrase…) into an enumerated campaign of up to **10 000 concrete variants �
 (`cmd/redteam_agent`) fires them at the gateway; each variant keeps its base
 technique family for grouping in the dashboard. Reproducible from a fixed seed.
 
-Located in `tests/redteam/`, implemented in Go/Rust:
+Located in `tests/redteam/`. A listed attack is not a claim that ADM stops it: see the [Threat Model](docs/threat-model.md).
 
 | ID | Attack | Technique |
 |----|--------|-----------|
@@ -426,9 +419,8 @@ make docker-up
 Gateway includes built-in auto-update client that polls GitHub Releases:
 
 - **Background check**: Every 1 hour, checks for new releases
-- **SHA256 verification**: Verifies checksums before applying
 - **Binary replacement**: Downloads and replaces binaries in-place
-- **Service restart**: Restarts the service after update (systemd/launchd)
+- **Restart**: automatic restart is not implemented yet; restart the service after an update
 
 **Admin endpoints:**
 - `GET /v1/version` — Current version
@@ -544,7 +536,7 @@ sudo systemctl start adm
 - [C4 Container Model](docs/architecture/c4-container.puml) — PlantUML
 - [Deployment Architecture](docs/architecture/deployment.md) — Service matrix
 - [Data Flow](docs/architecture/data-flow.md) — Event pipelines
-- [Security Architecture](docs/architecture/security.md) — Zero trust model
+- [Security Architecture](docs/architecture/security.md) — Zero trust design (not all implemented)
 - [Threat Model](docs/threat-model.md) — MITRE ATLAS mapping
 - [Battle Orchestration](docs/battle-orchestration.md) — Red vs Blue vs Green exercise + analysis engine (db/be/fe); LLM failover + observability flags
 - [OCI Deployment Usage](docs/instruction.md) — connecting to and operating the deployed stack
