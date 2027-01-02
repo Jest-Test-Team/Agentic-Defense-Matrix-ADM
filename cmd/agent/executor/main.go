@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
@@ -52,7 +52,7 @@ func NewExecutorAgent() (*ExecutorAgent, error) {
 
 	dockerClient, err := client.New(client.FromEnv)
 	if err != nil {
-		logger.Warn("Docker not available, running in limited mode", zap.Error(err))
+		logger.Warn("Docker not available, tools cannot run", zap.Error(err))
 		dockerClient = nil
 	}
 
@@ -122,8 +122,7 @@ func (a *ExecutorAgent) executeInSandbox(ctx context.Context, req ExecuteRequest
 	}
 
 	if a.dockerClient == nil {
-		// Fallback: execute directly (not recommended for production)
-		return a.executeDirect(tool)
+		return "", errors.New("docker is not available: nothing runs outside a sandbox")
 	}
 
 	// Create ephemeral container
@@ -138,7 +137,10 @@ func (a *ExecutorAgent) executeInSandbox(ctx context.Context, req ExecuteRequest
 				Memory:   256 * 1024 * 1024, // 256MB
 				NanoCPUs: 500000000,          // 0.5 cores
 			},
-			NetworkMode: "none",
+			NetworkMode:    "none",
+			CapDrop:        []string{"ALL"},
+			SecurityOpt:    []string{"no-new-privileges"},
+			ReadonlyRootfs: true,
 		},
 	})
 	if err != nil {
@@ -196,18 +198,6 @@ func (a *ExecutorAgent) executeInSandbox(ctx context.Context, req ExecuteRequest
 	delete(a.sessions, req.SessionID)
 
 	return string(buf[:n]), nil
-}
-
-func (a *ExecutorAgent) executeDirect(tool command) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, tool.path, tool.args...)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("execute: %w", err)
-	}
-	return string(output), nil
 }
 
 func (a *ExecutorAgent) killHandler(c echo.Context) error {

@@ -31,25 +31,18 @@ func TestExecuteRejectsShellInjection(t *testing.T) {
 		{ToolName: "uname", Arguments: "--help"},
 		{ToolName: "id", Arguments: "root"},
 	}
-	agent := &ExecutorAgent{logger: zap.NewNop()}
+	agent, created := recordingDocker(t)
 	for _, req := range cases {
-		if out, err := agent.executeInSandbox(context.Background(), req); err == nil {
-			t.Errorf("%q %q: accepted, output %q", req.ToolName, req.Arguments, out)
+		_, err := agent.executeInSandbox(context.Background(), req)
+		if err == nil || !strings.Contains(err.Error(), "not allowed") {
+			t.Errorf("%q %q: %v, want refused", req.ToolName, req.Arguments, err)
 		}
+	}
+	if cmd := created().Cmd; cmd != nil {
+		t.Errorf("a container was asked for: %q", cmd)
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("injected command ran")
-	}
-}
-
-func TestExecuteRunsAllowedTool(t *testing.T) {
-	agent := &ExecutorAgent{logger: zap.NewNop()}
-	out, err := agent.executeInSandbox(context.Background(), ExecuteRequest{ToolName: "echo", Arguments: "hello world"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out != "hello world\n" {
-		t.Fatalf("output = %q", out)
 	}
 }
 
