@@ -261,39 +261,58 @@ func nameMatches(names []string, target string) bool {
 func (g *greenTeam) pollAlerts(ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
+	var seen map[string]bool
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, g.cfg.siemURL+"/api/v1/alerts", nil)
-			resp, err := g.http.Do(req)
-			if err != nil {
-				continue
-			}
-			var payload struct {
-				Alerts []struct {
-					ID       string `json:"id"`
-					RuleName string `json:"rule_name"`
-					Severity string `json:"severity"`
-				} `json:"alerts"`
-			}
-			json.NewDecoder(resp.Body).Decode(&payload)
-			resp.Body.Close()
-			for _, a := range payload.Alerts {
-				g.emitter.Emit(ctx, &battle.Event{
-					Team:      battle.TeamBlue,
-					Kind:      battle.KindDefense,
-					Technique: a.RuleName,
-					SessionID: "siem-" + a.ID,
-					Target:    "siem",
-					Outcome:   battle.OutcomeDetected,
-					Severity:  sevToInt(a.Severity),
-					Detail:    "SIEM alert: " + a.RuleName,
-				})
-			}
+			seen = g.reportAlerts(ctx, seen)
 		}
 	}
+}
+
+// reportAlerts emits a detection for each SIEM alert that is not in seen, and
+// returns the IDs the SIEM holds now. The SIEM keeps a bounded list, so the set
+// is bounded too. An alert is only reported; nothing is revoked or restarted.
+func (g *greenTeam) reportAlerts(ctx context.Context, seen map[string]bool) map[string]bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.cfg.siemURL+"/api/v1/alerts", nil)
+	if err != nil {
+		return seen
+	}
+	resp, err := g.http.Do(req)
+	if err != nil {
+		return seen
+	}
+	defer resp.Body.Close()
+	var payload struct {
+		Alerts []struct {
+			ID       string `json:"id"`
+			RuleName string `json:"rule_name"`
+			Severity string `json:"severity"`
+		} `json:"alerts"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&payload) != nil {
+		return seen
+	}
+	now := make(map[string]bool, len(payload.Alerts))
+	for _, a := range payload.Alerts {
+		now[a.ID] = true
+		if seen[a.ID] {
+			continue
+		}
+		g.emitter.Emit(ctx, &battle.Event{
+			Team:      battle.TeamBlue,
+			Kind:      battle.KindDefense,
+			Technique: a.RuleName,
+			SessionID: "siem-" + a.ID,
+			Target:    "siem",
+			Outcome:   battle.OutcomeDetected,
+			Severity:  sevToInt(a.Severity),
+			Detail:    "SIEM alert: " + a.RuleName,
+		})
+	}
+	return now
 }
 
 func (g *greenTeam) emit(ctx context.Context, attack battle.Event, action, outcome, detail string, latency int64, triage llmops.TriageResult) {

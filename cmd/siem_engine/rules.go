@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/adm/pkg/ringbuffer"
@@ -21,13 +23,27 @@ type CorrelationRule struct {
 type RuleEngine struct {
 	mu    sync.RWMutex
 	rules map[string]*CorrelationRule
-	hits  map[string][]time.Time
+	hits  map[string][]hit
 }
+
+type hit struct {
+	at      time.Time
+	eventID string
+}
+
+// Limits on what the engine holds in memory.
+const (
+	maxRules     = 100
+	maxThreshold = 1000
+	maxWindow    = 3600 // seconds
+	maxCounters  = 10_000
+	maxEventIDs  = 10 // newest event IDs named in an alert
+)
 
 func NewRuleEngine() *RuleEngine {
 	engine := &RuleEngine{
 		rules: make(map[string]*CorrelationRule),
-		hits:  make(map[string][]time.Time),
+		hits:  make(map[string][]hit),
 	}
 
 	// Default rules
@@ -106,6 +122,27 @@ func (e *RuleEngine) Add(rule CorrelationRule) {
 	e.rules[rule.ID] = &rule
 }
 
+// AddChecked adds a rule that came from outside, within the limits above.
+func (e *RuleEngine) AddChecked(rule CorrelationRule) error {
+	if !validName(rule.ID, maxIDLength) || len(rule.Name) > maxIDLength || len(rule.Description) > maxValueLength ||
+		len(rule.EventTypes) > maxLabels || rule.Threshold < 1 || rule.Threshold > maxThreshold ||
+		rule.Window < 1 || rule.Window > maxWindow {
+		return fmt.Errorf("rule is missing a field or is over a limit")
+	}
+	for _, t := range rule.EventTypes {
+		if !eventType.MatchString(t) {
+			return fmt.Errorf("invalid event type in rule")
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, ok := e.rules[rule.ID]; !ok && len(e.rules) >= maxRules {
+		return fmt.Errorf("too many rules")
+	}
+	e.rules[rule.ID] = &rule
+	return nil
+}
+
 func (e *RuleEngine) Get(id string) *CorrelationRule {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
@@ -123,12 +160,22 @@ func (e *RuleEngine) List() []*CorrelationRule {
 	return out
 }
 
-func (e *RuleEngine) Evaluate(event *ringbuffer.Event) {
+var alertCount atomic.Uint64
+
+// Evaluate counts an event and returns an alert for each threshold it reaches.
+func (e *RuleEngine) Evaluate(event *ringbuffer.Event) []Alert {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	now := time.Now()
 
+	// Events that name a client count together, whatever session they name.
+	source := "session\x00" + event.SessionID
+	if client := event.Labels["client"]; client != "" {
+		source = "client\x00" + client
+	}
+
+	var alerts []Alert
 	for _, rule := range e.rules {
 		if !rule.Enabled {
 			continue
@@ -138,27 +185,51 @@ func (e *RuleEngine) Evaluate(event *ringbuffer.Event) {
 			continue
 		}
 
-		key := rule.ID + ":" + event.SessionID
-		e.hits[key] = append(e.hits[key], now)
-
-		// Clean old hits
-		window := time.Duration(rule.Window) * time.Second
-		cutoff := now.Add(-window)
-		filtered := make([]time.Time, 0)
-		for _, t := range e.hits[key] {
-			if t.After(cutoff) {
-				filtered = append(filtered, t)
+		key := rule.ID + "\x00" + source
+		if _, ok := e.hits[key]; !ok && len(e.hits) >= maxCounters {
+			e.dropStalest()
+		}
+		cutoff := now.Add(-time.Duration(rule.Window) * time.Second)
+		var recent []hit
+		for _, h := range append(e.hits[key], hit{now, event.ID}) {
+			if h.at.After(cutoff) {
+				recent = append(recent, h)
 			}
 		}
-		e.hits[key] = filtered
+		e.hits[key] = recent
 
-		// Check threshold
-		if len(filtered) >= rule.Threshold {
-			// Alert triggered!
-			delete(e.hits, key)
-			// In production: send to alert channel
+		if len(recent) < rule.Threshold {
+			continue
+		}
+		delete(e.hits, key)
+		ids := make([]string, 0, maxEventIDs)
+		for _, h := range recent[max(0, len(recent)-maxEventIDs):] {
+			ids = append(ids, h.eventID)
+		}
+		alerts = append(alerts, Alert{
+			// The time keeps IDs distinct across restarts.
+			ID:        fmt.Sprintf("alert-%d-%d", now.UnixNano(), alertCount.Add(1)),
+			RuleID:    rule.ID,
+			RuleName:  rule.Name,
+			Severity:  rule.Severity,
+			CreatedAt: now.Unix(),
+			EventIDs:  ids,
+			Status:    "open",
+		})
+	}
+	return alerts
+}
+
+// dropStalest makes room for a counter by removing the one unused for longest.
+func (e *RuleEngine) dropStalest() {
+	var oldest string
+	var at time.Time
+	for key, hits := range e.hits {
+		if last := hits[len(hits)-1].at; oldest == "" || last.Before(at) {
+			oldest, at = key, last
 		}
 	}
+	delete(e.hits, oldest)
 }
 
 func (e *RuleEngine) matchesEventTypes(rule *CorrelationRule, event *ringbuffer.Event) bool {

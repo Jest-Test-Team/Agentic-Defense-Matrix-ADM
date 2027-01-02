@@ -1,9 +1,7 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -79,30 +77,6 @@ type Usage struct {
 	TotalTokens      int `json:"total_tokens"`
 }
 
-type SIEMClient struct {
-	baseURL string
-}
-
-func NewSIEMClient() *SIEMClient {
-	url := os.Getenv("ADM_SIEM_URL")
-	if url == "" {
-		url = "http://localhost:9091"
-	}
-	return &SIEMClient{baseURL: url}
-}
-
-func (s *SIEMClient) IngestEvent(event interface{}) error {
-	data, _ := json.Marshal(event)
-	resp, err := http.Post(s.baseURL+"/api/v1/events", "application/json",
-		io.NopCloser(nil))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	_ = data
-	return nil
-}
-
 func NewGateway() (*Gateway, error) {
 	logger, _ := zap.NewProduction()
 
@@ -131,7 +105,7 @@ func NewGateway() (*Gateway, error) {
 		analyzer:     analyzer,
 		policyEngine: policyEngine,
 		tokenManager: tokenManager,
-		siemClient:   NewSIEMClient(),
+		siemClient:   NewSIEMClient(logger),
 		autoUpdate:   autoUpdate,
 		logger:       logger,
 		sessions:     newSessionStore(),
@@ -256,6 +230,7 @@ func (gw *Gateway) chatCompletion(c echo.Context) error {
 			zap.String("session", sessionID),
 			zap.Float64("score", result.Score),
 		)
+		gw.siemClient.reportRefusal(sessionID, sessionOwner(c.RealIP()))
 		return c.JSON(http.StatusForbidden, map[string]interface{}{
 			"error":  "request blocked",
 			"reason": result.Reasons,

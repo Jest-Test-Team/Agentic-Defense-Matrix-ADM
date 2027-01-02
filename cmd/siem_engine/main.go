@@ -17,12 +17,12 @@ import (
 )
 
 type SIEMEngine struct {
-	echo        *echo.Echo
-	ringBuffer  *ringbuffer.RingBuffer
-	rules       *RuleEngine
-	redis       *RedisClient
-	logger      *zap.Logger
-	alertChan   chan *Alert
+	echo       *echo.Echo
+	ringBuffer *ringbuffer.RingBuffer
+	rules      *RuleEngine
+	redis      *RedisClient
+	logger     *zap.Logger
+	alerts     alertStore
 }
 
 type Alert struct {
@@ -55,7 +55,6 @@ func NewSIEMEngine() (*SIEMEngine, error) {
 		rules:      ruleEngine,
 		redis:      redis,
 		logger:     logger,
-		alertChan:  make(chan *Alert, 1000),
 	}
 
 	engine.setupRoutes()
@@ -68,9 +67,9 @@ func (e *SIEMEngine) setupMiddleware() {
 	e.echo.Use(middleware.Logger())
 	e.echo.Use(middleware.Recover())
 	e.echo.Use(middleware.CORS())
-	e.echo.Use(middleware.TimeoutWithConfig(middleware.TimeoutConfig{
-		Timeout: 30 * time.Second,
-	}))
+	e.echo.Use(middleware.BodyLimit("1M"))
+	// Not middleware.Timeout: it races with the logger when a request ends early.
+	e.echo.Use(middleware.ContextTimeout(30 * time.Second))
 }
 
 func (e *SIEMEngine) setupRoutes() {
@@ -88,9 +87,6 @@ func (e *SIEMEngine) setupRoutes() {
 func (e *SIEMEngine) Start(addr string) error {
 	e.logger.Info("Starting SIEM engine", zap.String("addr", addr))
 
-	// Start alert processor
-	go e.processAlerts()
-
 	// Start ring buffer consumer
 	go e.consumeRingBuffer()
 
@@ -106,26 +102,22 @@ func (e *SIEMEngine) Start(addr string) error {
 	return e.echo.Start(addr)
 }
 
-func (e *SIEMEngine) processAlerts() {
-	for alert := range e.alertChan {
-		e.logger.Info("Alert triggered",
-			zap.String("rule_id", alert.RuleID),
-			zap.String("severity", alert.Severity),
-		)
-
-		// In production: send webhook to Gateway
-		// POST http://gateway:8080/api/v1/admin/alert
-	}
-}
-
 func (e *SIEMEngine) consumeRingBuffer() {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 
 	for range ticker.C {
-		events := e.ringBuffer.Drain(100)
-		for _, event := range events {
-			e.rules.Evaluate(event)
+		for events := e.ringBuffer.Drain(100); len(events) > 0; events = e.ringBuffer.Drain(100) {
+			for _, event := range events {
+				// An alert is only recorded. Nothing acts on a session from here.
+				for _, alert := range e.rules.Evaluate(event) {
+					e.alerts.add(alert)
+					e.logger.Info("Alert triggered",
+						zap.String("rule_id", alert.RuleID),
+						zap.String("severity", alert.Severity),
+					)
+				}
+			}
 		}
 	}
 }
@@ -152,6 +144,10 @@ func (e *SIEMEngine) ingestEvent(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 	}
 
+	if err := validateEvent(&event); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+	}
+
 	if !e.ringBuffer.Push(&event) {
 		return c.JSON(http.StatusTooManyRequests, map[string]string{"error": "ring buffer full"})
 	}
@@ -161,6 +157,7 @@ func (e *SIEMEngine) ingestEvent(c echo.Context) error {
 		ctx := context.Background()
 		data, _ := json.Marshal(event)
 		e.redis.Client.RPush(ctx, "siem:events", data).Err()
+		e.redis.Client.LTrim(ctx, "siem:events", -maxStoredEvents, -1).Err()
 	}
 
 	return c.JSON(http.StatusCreated, map[string]interface{}{
@@ -173,6 +170,13 @@ func (e *SIEMEngine) ingestBatch(c echo.Context) error {
 	var events []ringbuffer.Event
 	if err := c.Bind(&events); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+	}
+
+	// A batch with a bad event is refused as a whole.
+	for i := range events {
+		if err := validateEvent(&events[i]); err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("event %d: %s", i, err)})
+		}
 	}
 
 	accepted := 0
@@ -203,7 +207,7 @@ func (e *SIEMEngine) queryEvents(c echo.Context) error {
 
 func (e *SIEMEngine) getAlerts(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]interface{}{
-		"alerts": []Alert{},
+		"alerts": e.alerts.list(),
 	})
 }
 
@@ -219,7 +223,9 @@ func (e *SIEMEngine) addRule(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 	}
 
-	e.rules.Add(rule)
+	if err := e.rules.AddChecked(rule); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+	}
 	return c.JSON(http.StatusCreated, map[string]interface{}{
 		"success": true,
 		"rule_id": rule.ID,
