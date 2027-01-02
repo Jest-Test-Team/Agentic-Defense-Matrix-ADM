@@ -67,14 +67,29 @@ daemon_watchdog/target/
 *.tfstate*
 *.tfvars
 *.tfplan
-id_rsa*
-id_ed25519*
-oci_api_key*
+tfplan
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+oci_api_key
+oci_api_key*.pem
 *.p12
 *.pfx
 kubeconfig
 .npmrc
 .netrc
+credentials
+credentials*.json
+service-account*.json
+!*.env/
+!*.tfstate*/
+!*.tfvars/
+!id_rsa/
+!id_ed25519/
+!oci_api_key/
+!kubeconfig/
+!credentials/
 
 # Terraform
 **/.terraform/
