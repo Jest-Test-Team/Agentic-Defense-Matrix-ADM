@@ -229,12 +229,7 @@ pub async fn ingest(
     State(st): State<Arc<AppState>>,
     Json(mut ev): Json<BattleEvent>,
 ) -> impl IntoResponse {
-    let id = match uuid::Uuid::parse_str(&ev.id) {
-        Ok(u) => u,
-        Err(_) => uuid::Uuid::new_v4(),
-    };
-    // Downstream sinks (Elasticsearch, SSE) see the same id Postgres stores.
-    ev.id = id.to_string();
+    let id = canonical_id(&mut ev);
     let labels = serde_json::to_value(&ev.labels).unwrap_or_else(|_| json!({}));
 
     let res = sqlx::query(
@@ -275,6 +270,14 @@ pub async fn ingest(
     }
 
     (StatusCode::CREATED, Json(json!({ "accepted": true, "id": id })))
+}
+
+/// The event's id as a UUID (a new one if it is not), written back so that
+/// downstream sinks (Elasticsearch, SSE) see the same id Postgres stores.
+fn canonical_id(ev: &mut BattleEvent) -> uuid::Uuid {
+    let id = uuid::Uuid::parse_str(&ev.id).unwrap_or_else(|_| uuid::Uuid::new_v4());
+    ev.id = id.to_string();
+    id
 }
 
 /// Upsert chain metadata + step from event labels.chain_id / chain_step.
@@ -724,6 +727,22 @@ pub async fn chain_detail(
                 StatusCode::OK,
                 Json(json!({ "chain": c, "steps": steps })),
             )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_event_carries_the_stored_id() {
+        for raw in ["../x", "", "6F9619FF-8B86-D011-B42D-00C04FC964FF"] {
+            let mut ev: BattleEvent =
+                serde_json::from_value(json!({ "id": raw, "team": "red", "kind": "attack" }))
+                    .unwrap();
+            let id = canonical_id(&mut ev);
+            assert_eq!(ev.id, id.to_string(), "{raw:?}");
         }
     }
 }

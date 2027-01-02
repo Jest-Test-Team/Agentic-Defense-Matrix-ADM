@@ -70,6 +70,30 @@ jobs:
         run: cargo test
         working-directory: daemon_watchdog
 
+  test-analysis:
+    name: Analysis Engine Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run tests
+        run: cargo test --locked
+        working-directory: analysis
+
+  test-worker:
+    name: Worker Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # The tests import the TypeScript source directly (Node 22.18 or newer).
+          node-version: '24'
+      # No dependencies to install: the tests use only Node's built-in runner.
+      - name: Run tests
+        run: npm test
+        working-directory: worker
+
   build-analysis:
     name: Analysis Engine Build
     runs-on: ubuntu-latest
