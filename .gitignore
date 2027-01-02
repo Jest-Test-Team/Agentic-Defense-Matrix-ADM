@@ -11,12 +11,16 @@ adm-planner
 adm-executor
 adm-summarizer
 adm-control-plane
-gateway
-planner
-executor
-summarizer
-siem_engine
-control_plane
+# `go build ./cmd/...` output in the repository root. Root-anchored so the source
+# folders with the same names are not ignored.
+/gateway
+/planner
+/executor
+/summarizer
+/siem_engine
+/control_plane
+/greenteam_agent
+/redteam_agent
 *.msi
 *.pkg
 
@@ -75,8 +79,5 @@ scripts/SET-UP-GHA-SECRECTS.SH
 
 # Private battle-exercise setup notes (contains steps for handling secret DB URLs)
 docs/battle-setup.local.md
-deploy
 deploy/terraform/.terraform.lock.hcl
 deploy/terraform/
-greenteam_agent
-redteam_agent
