@@ -157,6 +157,9 @@ jobs:
   redteam:
     name: Red Team Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ADM_REDTEAM_REQUIRED: "1" # a skipped case fails the job
     needs: [test-go, test-rust]
     steps:
       - uses: actions/checkout@v4
@@ -164,4 +167,4 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       - name: Run red team tests
-        run: go test -v ./tests/redteam/...
+        run: .github/scripts/with-gateway.sh go test -count=1 -v ./tests/redteam
