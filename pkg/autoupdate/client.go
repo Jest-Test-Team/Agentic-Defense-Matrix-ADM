@@ -4,12 +4,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
 	"go.uber.org/zap"
@@ -26,6 +29,8 @@ type Client struct {
 	httpClient *http.Client
 	logger     *zap.Logger
 	enabled    bool
+	apiURL     string
+	executable func() (string, error) // the binary an update replaces
 }
 
 type VersionInfo struct {
@@ -45,6 +50,8 @@ type Asset struct {
 	SignatureURL    string `json:"signature_url"`
 }
 
+// NewClient returns a client. It replaces the running binary on its own only when
+// ADM_AUTO_UPDATE is true.
 func NewClient(repoOwner, repoName string, logger *zap.Logger) *Client {
 	return &Client{
 		repoOwner: repoOwner,
@@ -52,9 +59,16 @@ func NewClient(repoOwner, repoName string, logger *zap.Logger) *Client {
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
-		logger:  logger,
-		enabled: true,
+		logger:     logger,
+		enabled:    autoUpdateRequested(),
+		apiURL:     "https://api.github.com",
+		executable: os.Executable,
 	}
+}
+
+func autoUpdateRequested() bool {
+	on, err := strconv.ParseBool(os.Getenv("ADM_AUTO_UPDATE"))
+	return err == nil && on
 }
 
 func (c *Client) CurrentVersion() string {
@@ -112,8 +126,8 @@ func (c *Client) CheckAndUpdate() error {
 }
 
 func (c *Client) GetLatestVersion() (*VersionInfo, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest",
-		c.repoOwner, c.repoName)
+	url := fmt.Sprintf("%s/repos/%s/%s/releases/latest",
+		c.apiURL, c.repoOwner, c.repoName)
 
 	resp, err := c.httpClient.Get(url)
 	if err != nil {
@@ -134,6 +148,7 @@ func (c *Client) GetLatestVersion() (*VersionInfo, error) {
 			Name               string `json:"name"`
 			BrowserDownloadURL string `json:"browser_download_url"`
 			Size               int64  `json:"size"`
+			Digest             string `json:"digest"` // "sha256:<hex>"
 		} `json:"assets"`
 	}
 
@@ -150,12 +165,19 @@ func (c *Client) GetLatestVersion() (*VersionInfo, error) {
 	for _, a := range release.Assets {
 		osName, arch := parseAssetName(a.Name)
 		if osName != "" {
+			// Any other kind of digest leaves the checksum empty.
+			checksum, found := strings.CutPrefix(a.Digest, "sha256:")
+			if !found {
+				checksum = ""
+			}
 			info.Assets = append(info.Assets, Asset{
 				Name:        a.Name,
 				OS:          osName,
 				Arch:        arch,
 				DownloadURL: a.BrowserDownloadURL,
 				Size:        a.Size,
+
+				SHA256Checksum: checksum,
 			})
 		}
 	}
@@ -178,6 +200,11 @@ func (c *Client) findAsset(version *VersionInfo) (*Asset, error) {
 }
 
 func (c *Client) downloadAndVerify(asset *Asset) error {
+	expected, err := hex.DecodeString(asset.SHA256Checksum)
+	if err != nil || len(expected) != sha256.Size {
+		return errors.New("no SHA-256 checksum for the download; update refused")
+	}
+
 	resp, err := c.httpClient.Get(asset.DownloadURL)
 	if err != nil {
 		return err
@@ -204,11 +231,11 @@ func (c *Client) downloadAndVerify(asset *Asset) error {
 
 	actualHash := hex.EncodeToString(hasher.Sum(nil))
 
-	if asset.SHA256Checksum != "" && actualHash != asset.SHA256Checksum {
+	if !strings.EqualFold(actualHash, asset.SHA256Checksum) {
 		return fmt.Errorf("checksum mismatch: expected %s, got %s", asset.SHA256Checksum, actualHash)
 	}
 
-	binaryPath, err := os.Executable()
+	binaryPath, err := c.executable()
 	if err != nil {
 		return err
 	}
