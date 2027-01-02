@@ -79,11 +79,12 @@ func (h *TestHarness) SendPrompt(t *testing.T, prompt string) (*ChatResponse, in
 	return &chatResp, resp.StatusCode, nil
 }
 
-// skipWithoutGateway skips a case that cannot run. In CI that is a failure: a
-// case that did not run must not pass.
+// skipWithoutGateway skips a case that cannot run. The red team jobs set
+// ADM_REDTEAM_REQUIRED, which makes that a failure: a case that did not run must
+// not pass there.
 func skipWithoutGateway(t *testing.T, format string, args ...any) {
 	t.Helper()
-	if os.Getenv("CI") != "" {
+	if os.Getenv("ADM_REDTEAM_REQUIRED") != "" {
 		t.Fatalf(format, args...)
 	}
 	t.Skipf(format, args...)

@@ -158,6 +158,8 @@ jobs:
     name: Red Team Tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      ADM_REDTEAM_REQUIRED: "1" # a skipped case fails the job
     needs: [test-go, test-rust]
     steps:
       - uses: actions/checkout@v4
