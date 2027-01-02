@@ -7,6 +7,8 @@
 #                        Postgres-only when unset.
 #   ADM_OLLAMA_MODEL   - tiny model to pull for the 1 GB micro (default below).
 #
+# ADM_INGEST_TOKEN is generated into the env file on first run if unset.
+#
 # Values may be exported in the environment or placed in /opt/adm/battle.env
 # (cloud-init writes that file when a DATABASE_URL is provided via Terraform).
 #
@@ -33,6 +35,19 @@ if [[ -z "${DATABASE_URL:-}" ]]; then
 fi
 export DATABASE_URL
 export ELASTIC_URL="${ELASTIC_URL:-}"
+
+# The red/green teams sign their events with ADM_INGEST_TOKEN. Generate one for
+# this box if none is configured. The value is saved, never printed.
+if [[ -z "${ADM_INGEST_TOKEN:-}" ]]; then
+  ADM_INGEST_TOKEN="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  if (umask 077 && printf "\nADM_INGEST_TOKEN='%s'\n" "$ADM_INGEST_TOKEN" >>"$ENV_FILE") 2>/dev/null; then
+    chmod 600 "$ENV_FILE"
+    echo "[battle] generated ADM_INGEST_TOKEN and saved it to $ENV_FILE"
+  else
+    echo "[battle] WARNING: cannot write $ENV_FILE; ADM_INGEST_TOKEN lasts for this run only" >&2
+  fi
+fi
+export ADM_INGEST_TOKEN
 
 cd "$REPO"
 BATTLE=(docker compose -f docker-compose.yml -f deploy/docker-compose.battle.yml)

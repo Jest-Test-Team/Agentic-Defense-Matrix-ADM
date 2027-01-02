@@ -179,6 +179,9 @@ services:
       adm.role: agent
     environment:
       - ADM_GRPC_PORT=9082
+      # Required by /execute and /kill; unset means both refuse.
+      - ADM_EXECUTOR_TOKEN=${ADM_EXECUTOR_TOKEN:-}
+      - ADM_EXECUTOR_TOKEN_PREVIOUS=${ADM_EXECUTOR_TOKEN_PREVIOUS:-}
       - ADM_DOCKER_SOCKET=unix:///var/run/docker.sock
       - ADM_LOG_LEVEL=info
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317

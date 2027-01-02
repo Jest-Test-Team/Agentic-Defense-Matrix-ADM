@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/adm/pkg/auth"
 	"github.com/labstack/echo/v4"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
@@ -20,6 +21,7 @@ type ExecutorAgent struct {
 	dockerClient *client.Client
 	logger       *zap.Logger
 	sessions     map[string]*ContainerInfo
+	guard        *auth.BearerGuard
 }
 
 type ContainerInfo struct {
@@ -59,6 +61,10 @@ func NewExecutorAgent() (*ExecutorAgent, error) {
 		dockerClient: dockerClient,
 		logger:       logger,
 		sessions:     make(map[string]*ContainerInfo),
+		guard:        auth.BearerGuardFromEnv("ADM_EXECUTOR_TOKEN"),
+	}
+	for _, warning := range agent.guard.Warnings {
+		logger.Warn(warning)
 	}
 
 	agent.setupRoutes()
@@ -67,8 +73,8 @@ func NewExecutorAgent() (*ExecutorAgent, error) {
 
 func (a *ExecutorAgent) setupRoutes() {
 	a.echo.GET("/health", a.healthHandler)
-	a.echo.POST("/execute", a.executeHandler)
-	a.echo.POST("/kill", a.killHandler)
+	a.echo.POST("/execute", a.executeHandler, a.guard.Middleware())
+	a.echo.POST("/kill", a.killHandler, a.guard.Middleware())
 }
 
 func (a *ExecutorAgent) healthHandler(c echo.Context) error {
